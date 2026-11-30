@@ -215,13 +215,19 @@ def trace(store, root, target: str, depth: int = 4, title: str | None = None, sa
         start_label = s["qualname"]
         other = []
     unresolved = sum(1 for st in tr.steps if st["verification"] == "unresolved")
+    step_files = sorted({st["file"] for st in tr.steps if st.get("file")})
+    heuristic = [r[0] for r in store.q(
+        "SELECT path FROM files WHERE error LIKE 'tree-sitter unavailable%' AND path IN (" + ",".join("?" * len(step_files)) + ")",
+        tuple(step_files))] if step_files else []
     gi = git_info(root)
     flow = {
         "id": _slug(title or start_label),
         "title": title or f"Flow: {start_label}",
         "target": target, "start": start_label, "generated_by": "static-trace", "generated_at": time.time(),
         "git_commit": gi.get("commit"), "snapshot": store.get_meta("last_snapshot"),
-        "depth": depth, "verification": tr.weakest,
+        "depth": depth,
+        "verification": "partially-verified" if heuristic and tr.weakest == "verified-source" else tr.weakest,
+        "heuristic_files": heuristic,
         "verification_note": "Reconstructed from source code (Level 1, inferred). Not a runtime observation.",
         "steps": tr.steps, "outcomes": outcomes_from_steps(tr.steps),
         "unresolved_steps": unresolved, "truncated": tr.truncated, "other_matching_routes": other,
@@ -246,4 +252,7 @@ def render_text(flow: dict) -> str:
         out.append(f"Note: {flow['unresolved_steps']} step(s) could not be resolved statically; the real path may differ.")
     if flow["truncated"]:
         out.append("Note: flow truncated; use --depth or trace a narrower target.")
+    if flow.get("heuristic_files"):
+        out.append(f"Note: {len(flow['heuristic_files'])} file(s) were parsed without tree-sitter (regex fallback, lower "
+                   "confidence) — install it: pip install -r <skill>/requirements.txt")
     return "\n".join(out)

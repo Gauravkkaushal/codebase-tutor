@@ -18,6 +18,32 @@ from .store import Store
 PARSE_ROLES = {"source", "test"}
 
 
+def parser_fingerprint() -> str:
+    """Changes when cached facts could be out of date: a new engine version, or tree-sitter (un)installed."""
+    import hashlib
+    from . import __version__
+    from .parsers.js_parser import tree_sitter_missing
+    h = hashlib.sha1()
+    for f in sorted((Path(__file__).parent / "parsers").glob("*.py")):  # a `git pull` of the skill changes this too
+        h.update(f.read_bytes())
+    missing = tree_sitter_missing()
+    return f"{__version__}+{h.hexdigest()[:8]}|regex={','.join(missing) if missing else 'none'}"
+
+
+def parser_warnings(store) -> list:
+    from .parsers.js_parser import tree_sitter_missing
+    missing = tree_sitter_missing()
+    n = store.one("SELECT COUNT(*) FROM files WHERE lang IN (%s) AND role IN ('source','test')"
+                  % ",".join("?" * len(missing)), tuple(missing))[0] if missing else 0
+    if n:
+        req = Path(__file__).resolve().parents[2] / "requirements.txt"
+        return [{"code": "tree-sitter-missing",
+                 "detail": f"{n} JavaScript/TypeScript file(s) parsed with the regex fallback (lower confidence: "
+                           "some calls, nested functions and types are missed). For precise parsing run: "
+                           f"python -m pip install -r \"{req}\" and then `ct scan` (it re-parses automatically)."}]
+    return []
+
+
 def open_store(root: Path) -> Store:
     return Store(data_dir(root) / "knowledge" / "index.db")
 
@@ -52,6 +78,11 @@ def scan(root: Path, full: bool = False, jobs: int = 0, quiet: bool = False, not
     prev = store.file_index()
     inv = scan_inventory(root, cfg, previous={p: (v[0], v[1], v[2]) for p, v in prev.items()})
     current = inv.by_path()
+    fingerprint = parser_fingerprint()
+    reparse_reason = None
+    if prev and not full and store.get_meta("parser_fingerprint") != fingerprint:
+        full = True
+        reparse_reason = f"parser changed ({store.get_meta('parser_fingerprint') or 'unknown'} → {fingerprint}); re-parsing all files"
 
     added = sorted(p for p in current if p not in prev)
     modified = sorted(p for p in current if p in prev and (prev[p][2] != current[p].hash or prev[p][3] == "pending"))
@@ -62,6 +93,8 @@ def scan(root: Path, full: bool = False, jobs: int = 0, quiet: bool = False, not
         if not quiet:
             print(msg, file=sys.stderr, flush=True)
 
+    if reparse_reason:
+        log(f"[ct] {reparse_reason}")
     log(f"[ct] inventory: {len(current)} files ({'git' if inv.used_git else 'walk'}); "
         f"+{len(added)} ~{len(modified)} -{len(deleted)}; analysing {len(targets)}")
 
@@ -142,6 +175,7 @@ def scan(root: Path, full: bool = False, jobs: int = 0, quiet: bool = False, not
     if sig:
         store.set_meta("fresh_sig", sig)
     store.set_meta("repo_root", str(root))
+    store.set_meta("parser_fingerprint", fingerprint)
     store.commit()
     summary = {
         "repo": str(root),
@@ -156,6 +190,8 @@ def scan(root: Path, full: bool = False, jobs: int = 0, quiet: bool = False, not
         "stale_evidence": stale,
         "seconds": round(time.time() - t0, 2),
         "first_scan": not prev,
+        "reparsed_reason": reparse_reason,
+        "warnings": parser_warnings(store),
     }
     store.set_json("last_scan_summary", {k: v for k, v in summary.items() if k != "changes_since_last_scan"} |
                    {"change_counts": summary["changes_since_last_scan"]["counts"]})
@@ -184,17 +220,18 @@ def coverage(store) -> dict:
 
 
 def ensure_fresh(root: Path) -> dict | None:
-    """Re-scan incrementally if the git working tree changed since the last scan. Returns scan summary or None."""
+    """Re-scan if the git working tree changed since the last scan, or the parser changed (engine upgrade,
+    tree-sitter installed). Returns the scan summary, or None when nothing needed refreshing."""
     from .snapshots import fresh_signature
     root = Path(root).resolve()
     if not (data_dir(root) / "knowledge" / "index.db").exists():
         return None
     sig = fresh_signature(root)
-    if sig is None:
-        return None
     st = open_store(root)
     old = st.get_meta("fresh_sig")
+    old_fp = st.get_meta("parser_fingerprint")
     st.close()
-    if old == sig:
+    parser_same = old_fp == parser_fingerprint()
+    if parser_same and (sig is None or old == sig):
         return None
     return scan(root, quiet=True, note="auto-refresh")

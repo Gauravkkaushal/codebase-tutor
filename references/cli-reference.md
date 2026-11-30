@@ -1,25 +1,25 @@
 # CLI reference
 
-`python <skill>/scripts/ct.py [-C REPO] [--no-refresh] <command> [...]` — JSON output unless `--text`.
+`python <skill>/scripts/ct.py [-C REPO] [--no-refresh] <command> [...]` — output is JSON. `scan`, `overview`, `search`, `symbol`, `evidence`, `callers`, `callees`, `routes`, `tests-for`, `trace`, `context` and `changes` also take `--text` for a readable version.
 Query commands auto-run an incremental scan if the git working tree changed since the last scan.
 
 | Command | Purpose |
 |---|---|
 | `init` | Create `.codebase-tutor/` (config, folders, its own `.gitignore`). |
-| `scan [--full] [--jobs N] [--quiet] [--note T]` | Incremental index + resolution + detection + snapshot. Prints coverage and changes since last scan. |
+| `scan [--full] [--jobs N] [--quiet] [--note T] [--text]` | Incremental index + resolution + detection + snapshot. Prints coverage and changes since last scan. |
 | `status` | Unscanned changes, last snapshot, evidence status. |
-| `overview [--section a,b]` | Stack, structure, entry points, hubs, routes, env names, learning path, coverage, limitations. |
-| `search TEXT` | Symbols, files, routes matching TEXT. |
+| `overview [--section a,b] [--text]` | Stack, structure, entry points, hubs, routes, env names, learning path, coverage, limitations. |
+| `search WORDS… [--limit N] [--text]` | Symbols, files, routes. Each meaningful word is matched separately (question words in English/Hinglish are ignored, `install skill` finds `install_skill.py`, `sign token` finds `signToken`, `POST /login` filters routes by method); results are ranked by how many words match. Quoting is optional. |
 | `symbol TARGET [--text]` | Definition excerpt, callers, callees, control points, routes, ranked tests. TARGET: name, qualname, id, `file#name`, `file:line`. |
 | `evidence PATH N[-M] [--highlight a,b-c] [--context K] [--register] [--text]` | Exact excerpt with line numbers and highlights; `--register` tracks it for staleness. |
-| `callers TARGET` / `callees TARGET` | Resolved call edges with resolution labels. |
+| `callers TARGET [--text]` / `callees TARGET [--text]` | Resolved call edges with resolution labels. |
 | `deps PATH` | Imports and importers of a file. |
-| `routes` | All routes, mounts, middleware with handler ids and full paths. |
-| `tests-for TARGET` | Ranked related tests with explicit signals. |
+| `routes [--text]` | All routes, mounts, middleware with handler ids and full paths. |
+| `tests-for TARGET [--text]` | Ranked related tests with explicit signals. |
 | `graph [--depth N] [--include-tests]` | Module graph, cycles, orphans. |
 | `trace TARGET [--depth N] [--title T] [--no-save] [--text]` | Static flow (Level 1). |
 | `context TARGET [--task T] [--text]` | Contribution context + coverage table. |
-| `changes [--since last\|SNAP\|git:REF] [--text]` | Change intelligence (code, behaviour, impact, risks). |
+| `changes [--since last\|SNAP\|git:REF] [--text]` | Change intelligence (code, behaviour, contracts, routes affected, impact, risks). |
 | `snapshots` | List snapshots. |
 | `tests detect` / `tests plan TARGET` / `tests run --yes -- CMD…` / `tests list` | Test-backed verification (Level 2). |
 | `runtime --yes [--lang python\|node] -- CMD…` | Runtime tracing (Level 3, experimental). |

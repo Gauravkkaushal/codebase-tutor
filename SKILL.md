@@ -4,7 +4,7 @@ description: Evidence-backed interactive tutor for unfamiliar or very large repo
 license: MIT
 compatibility: Any Agent Skills tool with a shell - Claude Code, OpenAI Codex, Google Antigravity, OpenCode, and DeepSeek models through Claude Code or OpenCode. Needs Python 3.9+ and git. Tree-sitter wheels (pip install -r requirements.txt) for JS/TS; Python analysis uses the stdlib.
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
   homepage: "docs/PRODUCT_SPEC.md"
 ---
 
@@ -20,7 +20,8 @@ Two halves work together:
   by the engine against the actual source.
 
 `<skill>` below means the directory containing this file. Run commands as
-`python <skill>/scripts/ct.py -C <repo> <command>` (output is JSON unless `--text`).
+`python <skill>/scripts/ct.py -C <repo> <command>` (output is JSON; add `--text` to `scan`, `overview`, `search`, `symbol`, `evidence`,
+`callers`, `callees`, `routes`, `tests-for`, `trace`, `context` or `changes` for a readable version).
 Read a file in `references/` only when you enter the mode that needs it.
 
 ## How you were invoked — the task comes with the command
@@ -77,7 +78,8 @@ approval (running code, installing packages).
 ## 1. Start of every session
 
 1. `ct scan` (incremental; first run indexes everything; prints coverage + changes since last scan).
-   If `ct` fails to import tree-sitter, tell the user JS/TS will use a lower-confidence fallback and offer
+   If the scan returns a `tree-sitter-missing` warning, tell the user JS/TS was parsed with a lower-confidence
+   regex fallback (flows from it are `partially-verified`); the next scan re-parses automatically after install. Offer
    `pip install -r <skill>/requirements.txt` (with approval).
 2. If `.codebase-tutor/` existed before: summarise what changed since the last snapshot (`changes_since_last_scan`)
    and whether saved explanations went stale (`ct verify`).
@@ -101,7 +103,7 @@ Large or monorepo? Read `references/large-repos.md` first. Full CLI: `references
 
 ## 3. How to answer a "how does X work?" question (the core loop)
 
-1. **Locate** — `ct search <words from the question>`; for HTTP features `ct routes` or `ct trace "POST /login"`.
+1. **Locate** — `ct search <key words from the question>` (each word is matched separately; ranked by matches); for HTTP features `ct routes` or `ct trace "POST /login"`.
 2. **Trace** — `ct trace <route|symbol|file:line> --text` gives ordered steps with branches, outcomes and labels.
 3. **Read what matters** — `ct symbol <name> --text` and `ct evidence <file> <start-end> --highlight <lines> --text`
    for the 2–6 places that carry the behaviour. Read callers when the "why" depends on how it is used.

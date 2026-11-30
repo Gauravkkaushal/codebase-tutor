@@ -36,18 +36,205 @@ def find_symbols(store, query: str, limit: int = 30) -> list:
     return [row_dict(r) for r in like]
 
 
+HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ALL", "USE"}
+# Question words that carry no meaning for a code search (English + Hindi/Hinglish in Roman script).
+STOPWORDS = {
+    "a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "from", "by", "with", "at", "as", "is", "are", "was",
+    "be", "it", "its", "this", "that", "these", "those", "what", "which", "who", "whom", "where", "when", "why", "how",
+    "does", "do", "did", "done", "can", "could", "should", "would", "will", "i", "me", "my", "we", "our", "you", "your",
+    "here", "there", "work", "works", "working", "handle", "handles", "handled", "happen", "happens", "used", "use",
+    "uses", "using", "show", "find", "explain", "tell", "about", "code", "file", "files", "function", "functions",
+    "repo", "repository", "please", "kaise", "kaisa", "kya", "kahan", "kaha", "kab", "kyu", "kyun", "kyon", "hai",
+    "hain", "ho", "hota", "hoti", "hote", "karta", "karti", "karte", "krta", "krti", "kaam", "ka", "ki", "ke", "ko",
+    "se", "me", "mein", "par", "pe", "aur", "ya", "yeh", "ye", "woh", "wo", "is", "us", "isme", "samjhao", "batao",
+}
+_SPLIT = re.compile(r"[\s,;:?!\"'`()\[\]{}<>]+")
+_CANDIDATES_PER_TERM = 2000
+
+
+def _like(term: str) -> str:
+    """LIKE pattern for a literal substring ('_' and '%' are wildcards in SQL, so escape them)."""
+    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _stem(term: str) -> str:
+    """Very light suffix stripping so 'redaction' finds redact_line and 'tokens' finds token.js."""
+    t = term.strip("/").lower()
+    for suf in ("ation", "ies", "ing", "ion", "ed", "es", "er", "s", "y"):
+        if t.endswith(suf) and len(t) - len(suf) >= 4:
+            return t[: -len(suf)]
+    return t
+
+
+_SECONDARY_DIRS = {"example", "examples", "docs", "doc", "docs_src", "sample", "samples", "demo", "demos", "benchmark",
+                   "benchmarks", "bench", "playground", "fixtures", "fixture", "e2e",
+                   "runtime-tests", "integration-tests"}
+
+
+def _tier(path: str, role: str | None) -> int:
+    """0 = the project's own code, 1 = examples/docs/benchmarks/tooling, 2 = tests: core code is what people ask about."""
+    if role == "test":
+        return 2
+    parts = path.lower().split("/")[:-1]
+    return 1 if any(p in _SECONDARY_DIRS for p in parts) else 0
+
+
+def _tokens(s: str) -> set:
+    """Identifier parts: 'res.sendFile /user/:id app_listen' -> {res, send, file, user, id, app, listen}."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", s)
+    return {t for t in re.split(r"[^A-Za-z0-9]+", spaced.lower()) if t}
+
+
+def _compact(s: str) -> str:
+    return re.sub(r"[\s_\-./]+", "", s).lower()
+
+
+def search_terms(query: str) -> tuple[list, set]:
+    """Split a free-text query into meaningful terms and HTTP methods.
+
+    "how does POST /login work?" -> (["/login"], {"POST"}); "install skill" -> (["install", "skill"], set()).
+    """
+    raw = [t for t in _SPLIT.split(query.strip()) if t]
+    # an HTTP method only when written like one: `POST /login`, `GET users` — or lower case right before a path,
+    # so "how do I use cors" or "get user" are not turned into method filters
+    method_idx = {i for i, t in enumerate(raw) if len(raw) > 1 and t.isalpha() and t.upper() in HTTP_METHODS and
+                  (t.isupper() or (i + 1 < len(raw) and raw[i + 1].startswith("/")))}
+    methods = {raw[i].upper() for i in method_idx}
+    terms, seen = [], set()
+    for i, t in enumerate(raw):
+        t = t.strip(".")
+        low = t.lower()
+        if not t or low in seen or i in method_idx or low in STOPWORDS or len(t.strip("/")) < 2:
+            continue
+        seen.add(low)
+        terms.append(t)
+    if not terms:  # only stop words: search for what was typed rather than nothing
+        terms = [t for t in raw if len(t) >= 2][:8] or ([query.strip()] if query.strip() else [])
+    return terms[:8], methods
+
+
 def search(store, query: str, limit: int = 40) -> dict:
-    like = f"%{query}%"
-    syms = [row_dict(r) for r in store.q(
-        "SELECT s.id, s.file, s.name, s.qualname, s.kind, s.start_line, s.end_line, s.exported, f.role FROM symbols s "
-        "JOIN files f ON f.path=s.file WHERE s.qualname LIKE ? OR s.name LIKE ? "
-        "ORDER BY (s.name=?) DESC, f.role='test', length(s.qualname) LIMIT ?", (like, like, query, limit))]
-    files = [r[0] for r in store.q("SELECT path FROM files WHERE path LIKE ? ORDER BY role='test', length(path) LIMIT ?",
-                                   (like, limit))]
-    routes = [row_dict(r) for r in store.q(
-        "SELECT id, file, line, method, path, full_path, kind FROM routes WHERE full_path LIKE ? OR path LIKE ? OR handlers LIKE ? LIMIT ?",
-        (like, like, like, limit))]
-    return {"query": query, "symbols": syms, "files": files, "routes": routes}
+    """Free-text search over symbols, file paths and routes.
+
+    Every meaningful word is matched separately (case-insensitive substring); results are ranked by how many words
+    they match, with exact-name and whole-phrase matches first. A one-word query behaves like a substring search.
+    """
+    query = " ".join(query.split())
+    terms, methods = search_terms(query)
+    empty = {"query": query, "terms": terms, "methods": sorted(methods), "symbols": [], "files": [], "routes": []}
+    if not terms:
+        return empty
+    bare = [_stem(t) for t in terms]
+    phrase, cphrase = query.lower(), _compact(query)
+    multi = len(terms) > 1
+
+    def word_hits(*fields) -> list:
+        raw_text = " ".join(f or "" for f in fields)
+        text = raw_text.lower()
+        tokens = None
+        hits = []
+        for t, b in zip(terms, bare):
+            if not b or b not in text:
+                continue
+            if len(b) <= 3 and b.isalnum():  # short words ('id', 'res', 'app') must be a whole identifier part, not '/restricted'
+                if tokens is None:
+                    tokens = _tokens(raw_text)
+                if b not in tokens:
+                    continue
+            hits.append(t)
+        return hits
+
+    # Symbols ------------------------------------------------------------------------------------------------
+    cand = {}
+    for b in bare + ([cphrase] if multi and len(cphrase) >= 3 else []):
+        for r in store.q(
+                "SELECT s.id, s.file, s.name, s.qualname, s.kind, s.start_line, s.end_line, s.exported, f.role "
+                "FROM symbols s JOIN files f ON f.path=s.file "
+                "WHERE s.qualname LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\' OR s.file LIKE ? ESCAPE '\\' "
+                "ORDER BY f.role='test', s.name LIKE ? ESCAPE '\\' DESC, length(s.qualname) LIMIT ?",
+                (_like(b), _like(b), _like(b), _like(b), _CANDIDATES_PER_TERM)):
+            cand[r["id"]] = row_dict(r)
+    syms = []
+    for s in cand.values():
+        in_name = word_hits(s["name"], s["qualname"])
+        in_path = [t for t in word_hits(s["file"]) if t not in in_name]
+        compact_hit = multi and cphrase and cphrase in _compact(s["qualname"])
+        if not in_name and not compact_hit:
+            continue                                   # a symbol must match by name, not only by its file path
+        score = 10 * len(in_name) + 6 * len(in_path) - 5 * _tier(s["file"], s["role"])  # examples/docs a bit lower
+        if s["name"] == query or s["qualname"] == query:
+            score += 100
+        elif s["name"].lower() == phrase or s["qualname"].lower() == phrase:
+            score += 80
+        if compact_hit:
+            score += 40
+        s["score"] = score
+        s["matched"] = in_name + in_path
+        syms.append(s)
+    # tests go after the project's own code (use `ct tests-for` to find them); within each group, best match first
+    syms.sort(key=lambda s: (s["role"] == "test", -s["score"], _tier(s["file"], s["role"]), len(s["qualname"]),
+                             s["file"], s["start_line"]))
+
+    # Files --------------------------------------------------------------------------------------------------
+    fcand = {}
+    for b in bare + ([cphrase] if multi and len(cphrase) >= 3 else []):
+        for r in store.q("SELECT path, role FROM files WHERE path LIKE ? ESCAPE '\\' ORDER BY role='test', length(path) LIMIT ?",
+                         (_like(b), _CANDIDATES_PER_TERM)):
+            fcand[r["path"]] = r["role"]
+    franked = []
+    for path, role in fcand.items():
+        hits = word_hits(path)
+        compact_hit = multi and cphrase and cphrase in _compact(path)
+        if not hits and not compact_hit:
+            continue
+        franked.append((role == "test", -(10 * len(hits) + (40 if compact_hit else 0) - 5 * _tier(path, role)),
+                        _tier(path, role), len(path), path))
+    files = [p for *_, p in sorted(franked)]
+
+    # Routes -------------------------------------------------------------------------------------------------
+    routes = []
+    for r in store.q("SELECT r.id, r.file, r.line, r.method, r.path, r.full_path, r.kind, r.handlers, f.role "
+                     "FROM routes r JOIN files f ON f.path=r.file"):
+        d = row_dict(r)
+        if methods and (d["method"] or "").upper() not in methods:
+            continue
+        in_path = word_hits(d["full_path"], d["path"])
+        in_handler = [t for t in word_hits(d["handlers"]) if t not in in_path]
+        # a route must match by URL, or by handler name for most of the words (not one word inside `express.json()`)
+        if not in_path and (not in_handler or 2 * len(in_handler) < len(terms) or (multi and len(in_handler) < 2)):
+            continue
+        segs = [x for x in (d["full_path"] or "").lower().split("/") if x]
+        d["score"] = 10 * len(in_path) + 4 * len(in_handler) + sum(
+            (20 if t.lower() in (d["full_path"] or "").lower() else 0) + (5 if t.strip("/").lower() in segs else 0)
+            for t in terms if t.startswith("/"))
+        d["matched"] = in_path + in_handler
+        d.pop("handlers", None)
+        routes.append(d)
+    routes.sort(key=lambda d: (_tier(d["file"], d["role"]), -d["score"], d["kind"] != "route", d["file"], d["line"]))
+
+    empty.update(symbols=syms[:limit], files=files[:limit], routes=routes[:limit])
+    return empty
+
+
+def format_search(res: dict) -> str:
+    out = [f"Search: {res['query']}" + (f"  (terms: {', '.join(res['terms'])}" +
+                                         (f"; methods: {', '.join(res['methods'])}" if res["methods"] else "") + ")")]
+    if not (res["symbols"] or res["files"] or res["routes"]):
+        out.append("  no matches — try fewer or different words, `ct routes`, or `ct overview`")
+        return "\n".join(out)
+    routes = ["Routes:"] + [f"  {r['method']} {r['full_path']}  — {r['file']}:{r['line']}"
+                            + ("  [test]" if r.get("role") == "test" else "") for r in res["routes"]]
+    syms = ["Symbols:"] + [f"  {s['qualname']} ({s['kind']})  — {s['file']}:{s['start_line']}-{s['end_line']}"
+                           + ("  [test]" if s["role"] == "test" else "") for s in res["symbols"]]
+    route_query = bool(res["methods"]) or any(t.startswith("/") for t in res["terms"])
+    sections = [routes, syms] if route_query else [syms, routes]
+    for sec in sections:
+        if len(sec) > 1:
+            out += sec
+    if res["files"]:
+        out.append("Files:")
+        out += [f"  {f}" for f in res["files"]]
+    return "\n".join(out)
 
 
 def callers(store, sid: int) -> list:

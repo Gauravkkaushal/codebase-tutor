@@ -96,5 +96,6 @@ tell it "Read `<skill>/SKILL.md` and follow it for this task: …" — everythin
 |---|---|
 | Command not in the `/` menu | Restart the tool; check the folder above contains `SKILL.md`; run the installer again with `--force` |
 | "python not found" | Install Python 3.9+; on Windows tick "Add to PATH" or use the `py -3` launcher |
-| JS/TS answers say "heuristic" | `python -m pip install -r requirements.txt` |
+| JS/TS answers say "heuristic" | `python -m pip install -r <installed skill>/requirements.txt` (the installer prints the exact path) |
+| pip says `externally-managed-environment` (Homebrew, Debian/Ubuntu Python 3.12+) | Add `--user --break-system-packages`, or install into the venv/pyenv Python your AI tool runs |
 | Tool asks before running `ct.py` | Normal: approve read-only commands (`scan`, `overview`, `trace`…). Test/runtime commands always need your yes. |

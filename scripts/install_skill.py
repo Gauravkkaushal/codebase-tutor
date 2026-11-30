@@ -103,15 +103,33 @@ def main() -> int:
                 dedup.append(ag)
         wanted = dedup
     failed = False
+    installed = []
     for ag in wanted:
         msg = uninstall_one(ag, a.scope, project) if a.uninstall else install_one(ag, a.scope, project, a.link, a.force)
         print(msg)
         failed |= "FAILED" in msg or "re-run with --force" in msg
+        if " installed -> " in msg:
+            installed.append(msg.split(" installed -> ", 1)[1].split("   ", 1)[0])
     if not a.uninstall:
-        print("\nOnce per machine, for precise JS/TS parsing:  python -m pip install -r "
-              f"\"{SKILL_DIR / 'requirements.txt'}\"")
+        print()
+        if tree_sitter_available():
+            print("JS/TS parser (tree-sitter): already installed.")
+        else:
+            # Point at an installed copy: when run through npx, SKILL_DIR is a cache folder that may be deleted later.
+            req = Path(installed[0]) / "requirements.txt" if installed else SKILL_DIR / "requirements.txt"
+            py = "python" if sys.platform == "win32" else "python3"
+            print(f"Once per machine, for precise JS/TS parsing:  {py} -m pip install -r \"{req}\"")
+            print("  (if pip says 'externally-managed-environment', add --user --break-system-packages, or use a venv)")
         print("Restart your AI tool, open a project, and type the command shown above.")
     return 1 if failed else 0
+
+
+def tree_sitter_available() -> bool:
+    import importlib.util
+    try:
+        return all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript"))
+    except (ImportError, ValueError):
+        return False
 
 
 if __name__ == "__main__":

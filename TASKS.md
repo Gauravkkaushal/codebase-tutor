@@ -63,6 +63,24 @@ Legend: [x] done · [~] MVP / partial · [ ] not started
 - [x] Small repos get finer modules (e.g. `frontend/src/pages`); frontend code placed in the client column,
       model folders in the data column; MERN fixture test
 
+## v0.3.1 — Search, fallback parser, hardening
+- [x] `ct search` matches every meaningful word separately (English + Hinglish question words ignored, light
+      stemming, `snake_case`/`camelCase` joins, `POST /path` method filter, literal `_`/`%`), ranks by words matched,
+      and lists the project's own code before examples/docs and tests; quoting optional
+- [x] `--text` for `scan`, `overview`, `search`, `callers`, `callees`, `routes`, `tests-for` (docs list the exact set; a
+      test keeps docs and parser in sync)
+- [x] `changes --text`: routes reaching each changed symbol, "Routes affected", signature/contract/dependency changes
+- [x] Regex fallback (no tree-sitter): real end lines, class methods, member assignments (`res.send = function`),
+      bindings/exports, inline route handlers, pathless `app.use`, calls/branches/env vars; ignores code in comments
+      and strings; linear time. Express: ~92% of routes and symbols identical to tree-sitter
+- [x] Clear `tree-sitter-missing` warning (scan + overview) with the install command; flows from regex-parsed files
+      are labelled `partially-verified`
+- [x] Parser fingerprint (version + parser source hash + tree-sitter on/off): installing tree-sitter or updating the
+      skill re-parses automatically, including on query commands
+- [x] npm package excludes `__pycache__`/`.pyc`; installer prints the pip command for the installed copy, skips it when
+      tree-sitter is present, and explains `externally-managed-environment`
+- [x] Test suite runs on Python 3.9–3.13; without tree-sitter, precise-parsing tests are skipped with the reason
+
 ## Next
 - [ ] Go / Java / Rust / C# extractors
 - [ ] Type-aware TS resolution (compiler API helper); optional SCIP import

@@ -1,4 +1,4 @@
-"""Command-line interface. All commands print JSON (agent-friendly) unless --text is given."""
+"""Command-line interface. Commands print JSON (agent-friendly); most query commands also accept --text."""
 from __future__ import annotations
 
 import argparse
@@ -43,7 +43,9 @@ def cmd_init(a):
 
 def cmd_scan(a):
     from .analyzer import scan
-    _out(scan(a.repo, full=a.full, jobs=a.jobs, quiet=a.quiet, note=a.note or ""))
+    from .textfmt import format_scan
+    res = scan(a.repo, full=a.full, jobs=a.jobs, quiet=a.quiet, note=a.note or "")
+    _out(res, format_scan(res), a.text)
 
 
 def cmd_status(a):
@@ -73,12 +75,14 @@ def cmd_overview(a):
     data = overview(_store(a.repo), a.repo)
     if a.section:
         data = {k: data.get(k) for k in a.section.split(",")}
-    _out(data)
+    from .textfmt import format_overview
+    _out(data, format_overview({"repo": str(a.repo), **data}), a.text)
 
 
 def cmd_search(a):
-    from .graph import search
-    _out(search(_store(a.repo), a.query, a.limit))
+    from .graph import format_search, search
+    res = search(_store(a.repo), " ".join(a.query), a.limit)
+    _out(res, format_search(res), a.text)
 
 
 def cmd_symbol(a):
@@ -136,14 +140,20 @@ def cmd_callers(a):
     from .graph import callers
     store = _store(a.repo)
     s, _ = _one_symbol(store, a.target)
-    _out({"symbol": {k: s[k] for k in ("id", "qualname", "file", "start_line")}, "callers": callers(store, s["id"])})
+    from .textfmt import format_edges
+    sym = {k: s[k] for k in ("id", "qualname", "file", "start_line")}
+    edges = callers(store, s["id"])
+    _out({"symbol": sym, "callers": edges}, format_edges(sym, edges, "callers"), a.text)
 
 
 def cmd_callees(a):
     from .graph import callees
     store = _store(a.repo)
     s, _ = _one_symbol(store, a.target)
-    _out({"symbol": {k: s[k] for k in ("id", "qualname", "file", "start_line")}, "callees": callees(store, s["id"])})
+    from .textfmt import format_edges
+    sym = {k: s[k] for k in ("id", "qualname", "file", "start_line")}
+    edges = callees(store, s["id"])
+    _out({"symbol": sym, "callees": edges}, format_edges(sym, edges, "callees"), a.text)
 
 
 def cmd_deps(a):
@@ -159,20 +169,25 @@ def cmd_routes(a):
     for r in rows:
         r["handlers"] = json.loads(r["handlers"] or "[]")
         r["handler_ids"] = json.loads(r["handler_ids"] or "[]")
-    _out({"routes": rows})
+    from .textfmt import format_routes
+    _out({"routes": rows}, format_routes(rows), a.text)
 
 
 def cmd_tests_for(a):
     from .graph import find_symbols, tests_for
+    from .textfmt import format_tests_for
     store = _store(a.repo)
     if store.one("SELECT 1 FROM files WHERE path=?", (a.target,)):
-        _out({"target": a.target, "tests": tests_for(store, a.repo, path=a.target)})
+        ts = tests_for(store, a.repo, path=a.target)
+        _out({"target": a.target, "tests": ts}, format_tests_for(a.target, ts), a.text)
         return
     found = find_symbols(store, a.target)
     if not found:
         _out({"error": f"no symbol or file '{a.target}'"})
         sys.exit(3)
-    _out({"target": found[0]["qualname"], "file": found[0]["file"], "tests": tests_for(store, a.repo, sid=found[0]["id"])})
+    ts = tests_for(store, a.repo, sid=found[0]["id"])
+    _out({"target": found[0]["qualname"], "file": found[0]["file"], "tests": ts},
+         format_tests_for(f"{found[0]['qualname']} ({found[0]['file']})", ts), a.text)
 
 
 def cmd_graph(a):
@@ -282,12 +297,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--jobs", type=int, default=0)
     sp.add_argument("--quiet", action="store_true")
     sp.add_argument("--note")
+    sp.add_argument("--text", action="store_true")
     add("status", cmd_status, "knowledge base vs working tree")
     sp = add("overview", cmd_overview, "repository overview facts")
     sp.add_argument("--section", help="comma-separated keys")
+    sp.add_argument("--text", action="store_true")
     sp = add("search", cmd_search, "search symbols, files, routes")
-    sp.add_argument("query")
+    sp.add_argument("query", nargs="+", help="words to look for (quoting is optional)")
     sp.add_argument("--limit", type=int, default=40)
+    sp.add_argument("--text", action="store_true")
     sp = add("symbol", cmd_symbol, "symbol card: definition, callers, callees, control points, tests")
     sp.add_argument("target")
     sp.add_argument("--max-lines", type=int, default=60)
@@ -303,11 +321,14 @@ def build_parser() -> argparse.ArgumentParser:
     for name, fn in (("callers", cmd_callers), ("callees", cmd_callees)):
         sp = add(name, fn, f"{name} of a symbol")
         sp.add_argument("target")
+        sp.add_argument("--text", action="store_true")
     sp = add("deps", cmd_deps, "imports and importers of a file")
     sp.add_argument("path")
-    add("routes", cmd_routes, "detected HTTP routes / mounts / middleware")
+    sp = add("routes", cmd_routes, "detected HTTP routes / mounts / middleware")
+    sp.add_argument("--text", action="store_true")
     sp = add("tests-for", cmd_tests_for, "rank related tests for a symbol or file")
     sp.add_argument("target")
+    sp.add_argument("--text", action="store_true")
     sp = add("graph", cmd_graph, "module dependency graph, cycles, orphans")
     sp.add_argument("--depth", type=int, default=2)
     sp.add_argument("--include-tests", action="store_true")

@@ -245,7 +245,6 @@ def test_system_map_layers_storages_and_evidence(js_repo, run_ct):
 
 
 def test_mern_frontend_calls_routes_and_models_hit_database(mern_repo, run_ct):
-    import json as _json
     run_ct(mern_repo, "scan", "--quiet")
     from codebase_tutor.store import Store
     from codebase_tutor.dataflow import system_map

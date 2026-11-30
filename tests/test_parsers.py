@@ -68,3 +68,12 @@ def test_python_parser():
 def test_syntax_error_is_reported_not_raised():
     f = parse_file("bad.py", "python", "def x(:\n")
     assert f.errors and not f.symbols
+
+
+def test_js_route_chains_on_app_route():
+    from codebase_tutor.parsers.js_parser import parse_js
+    src = "app.route('/book')\n  .get(listBooks)\n  .post(auth, addBook);\n"
+    f = parse_js("r.js", "javascript", src)
+    got = {(r.method, r.path): r.handlers for r in f.routes}
+    assert got[("GET", "/book")] == ["listBooks"]
+    assert got[("POST", "/book")] == ["auth", "addBook"]

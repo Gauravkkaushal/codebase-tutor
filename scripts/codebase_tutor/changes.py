@@ -245,6 +245,7 @@ def analyze_changes(store, root, since: str = "last", save: bool = True, max_dif
     impacted = {}
     focus_tests = defaultdict(lambda: {"score": 0, "for": set()})
     untested = []
+    routes_affected = {}
     for path, qual, m in all_changed_syms:
         row = store.one("SELECT id FROM symbols WHERE file=? AND qualname=?", (path, qual))
         if not row:
@@ -267,6 +268,10 @@ def analyze_changes(store, root, since: str = "last", save: bool = True, max_dif
         m_routes = routes_reaching(store, reach)
         if m is not None:
             m["routes_reaching"] = m_routes[:15]
+        for rt in m_routes:
+            key = (rt["method"], rt["path"], rt["file"], rt["line"])
+            if key not in routes_affected or routes_affected[key]["distance"] > rt["distance"]:
+                routes_affected[key] = {**rt, "because_of": qual}
     broken_refs = []
     for path, qual, r in removed_names:
         name = qual.split(".")[-1]
@@ -318,10 +323,13 @@ def analyze_changes(store, root, since: str = "last", save: bool = True, max_dif
                     "symbols_modified": sum(len((f.get("symbols") or {}).get("symbols_modified", [])) for f in files),
                     "symbols_added": sum(len((f.get("symbols") or {}).get("symbols_added", [])) for f in files),
                     "symbols_removed": sum(len((f.get("symbols") or {}).get("symbols_removed", [])) for f in files),
-                    "impacted_symbols": len(impacted), "impacted_modules": modules},
+                    "impacted_symbols": len(impacted), "impacted_modules": modules,
+                    "routes_affected": len(routes_affected)},
         "files": files,
         "dependency_changes": dep_changes,
         "impact": {"callers": sorted(impacted.values(), key=lambda x: (x["distance"], x["file"]))[:200],
+                   "routes_affected": sorted(routes_affected.values(),
+                                             key=lambda x: (x["role"] == "test", x["distance"], x["file"], x["line"]))[:50],
                    "possibly_broken_references": broken_refs[:100],
                    "tests_to_run": sorted(({"test_file": k, "score": v["score"], "covers": sorted(v["for"])} for k, v in focus_tests.items()),
                                           key=lambda x: -x["score"])[:30],
@@ -343,25 +351,59 @@ def analyze_changes(store, root, since: str = "last", save: bool = True, max_dif
     return result
 
 
+def _span(v) -> str:
+    return f"{v[0]}-{v[1]}" if isinstance(v, (list, tuple)) and len(v) == 2 else str(v)
+
+
+CONTRACT_KEYS = (("imports_added", "+ import"), ("imports_removed", "- import"), ("exports_added", "+ export"),
+                 ("exports_removed", "- export"), ("routes_added", "+ route"), ("routes_removed", "- route"),
+                 ("env_vars_added", "+ env"), ("env_vars_removed", "- env"))
+
+
 def render(r: dict) -> str:
     s = r["summary"]
     out = [f"Changes vs {r['baseline']['kind']} {r['baseline']['id']}: +{s['files_added']} ~{s['files_modified']} -{s['files_deleted']} files; "
-           f"symbols ~{s['symbols_modified']} +{s['symbols_added']} -{s['symbols_removed']}; impacted {s['impacted_symbols']} symbol(s)"]
+           f"symbols ~{s['symbols_modified']} +{s['symbols_added']} -{s['symbols_removed']}; "
+           f"impacted {s['impacted_symbols']} symbol(s), {s.get('routes_affected', 0)} route(s)"]
     for f in r["files"]:
         out.append(f"\n## {f['status'].upper()} {f['path']} (+{f.get('lines_added', 0)}/-{f.get('lines_removed', 0)})")
         sd = f.get("symbols") or {}
         for m in sd.get("symbols_modified", []):
-            out.append(f"  ~ {m['qualname']} lines {m['old_lines']} → {m['new_lines']}" + (" [signature changed]" if m["signature_changed"] else ""))
+            out.append(f"  ~ {m['qualname']} lines {_span(m['old_lines'])} → {_span(m['new_lines'])}"
+                       + (" [signature changed]" if m["signature_changed"] else ""))
+            if m["signature_changed"]:
+                out.append(f"      signature: {m['old_signature']}  →  {m['new_signature']}")
             for k, v in m["behaviour_signals"].items():
                 out.append(f"      {k}: {v}")
+            for rt in m.get("routes_reaching", []):
+                out.append(f"      reached by {rt['method']} {rt['path']} — {rt['file']}:{rt['line']}"
+                           + (f" (d{rt['distance']})" if rt["distance"] else ""))
         for a in sd.get("symbols_added", []):
-            out.append(f"  + {a['qualname']} {a['lines']}")
+            out.append(f"  + {a['qualname']} {_span(a['lines'])}")
         for d in sd.get("symbols_removed", []):
-            out.append(f"  - {d['qualname']} (was {d['old_lines']})")
+            out.append(f"  - {d['qualname']} (was {_span(d['old_lines'])})")
+        for key, label in CONTRACT_KEYS:
+            for v in sd.get(key, []):
+                out.append(f"  {label}: {v}")
+    if r.get("dependency_changes"):
+        out.append("\nDependency changes:")
+        for d in r["dependency_changes"]:
+            parts = [f"+{k}@{v}" for k, v in d["added"].items()] + [f"-{k}" for k in d["removed"]] + \
+                    [f"{k} {a}→{b}" for k, (a, b) in d["changed"].items()]
+            out.append(f"  {d['file']}: " + ", ".join(parts))
+    if r["impact"].get("routes_affected"):
+        out.append("\nRoutes affected:")
+        for rt in r["impact"]["routes_affected"][:15]:
+            out.append(f"  {rt['method']} {rt['path']} — {rt['file']}:{rt['line']} (via {rt['because_of']}"
+                       + (f", d{rt['distance']}" if rt["distance"] else "") + ")")
     if r["impact"]["callers"]:
         out.append("\nImpacted callers:")
         for c in r["impact"]["callers"][:15]:
             out.append(f"  d{c['distance']} {c['qualname']} — {c['file']}:{c['line']} (via {c['because_of']})")
+    if r["impact"].get("possibly_broken_references"):
+        out.append("\nPossibly broken references:")
+        for b in r["impact"]["possibly_broken_references"][:15]:
+            out.append(f"  {b['file']}:{b['line']} {b['expr']} (removed {b['removed']})")
     if r["impact"]["tests_to_run"]:
         out.append("\nTests to run: " + ", ".join(t["test_file"] for t in r["impact"]["tests_to_run"][:10]))
     if r["risks"]:

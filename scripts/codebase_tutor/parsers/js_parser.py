@@ -1,6 +1,8 @@
 """JavaScript / TypeScript facts via Tree-sitter (heuristic regex fallback when unavailable)."""
 from __future__ import annotations
 
+import bisect
+import os
 import re
 import sys
 
@@ -15,6 +17,8 @@ _LANG_CACHE: dict = {}
 
 
 def _language(lang: str):
+    if os.environ.get("CT_NO_TREE_SITTER"):  # force the heuristic fallback (tests, debugging)
+        return None
     if lang in _LANG_CACHE:
         return _LANG_CACHE[lang]
     try:
@@ -31,8 +35,13 @@ def _language(lang: str):
     return L
 
 
-def tree_sitter_available() -> bool:
-    return _language("javascript") is not None
+def tree_sitter_available(lang: str = "javascript") -> bool:
+    return _language(lang) is not None
+
+
+def tree_sitter_missing() -> list:
+    """Languages that would fall back to the regex extractor right now."""
+    return [lang for lang in ("javascript", "typescript", "tsx") if _language(lang) is None]
 
 
 def _t(node) -> str:
@@ -112,7 +121,6 @@ class _Walker:
         router = _t(obj)
         # app.route('/x').get(h) chains
         if obj is not None and obj.type == "call_expression" and path is None:
-            inner_fn = obj.child_by_field_name("function")
             cur = obj
             while cur is not None and cur.type == "call_expression":
                 ifn = cur.child_by_field_name("function")
@@ -126,7 +134,6 @@ class _Walker:
             if path is None:
                 return
             handler_args = arglist
-            del inner_fn
         elif prop == "use":
             routerish = re.search(r"(app|router|server|api|routes?)$", router, re.I) is not None
             if path is None and not routerish:
@@ -617,33 +624,342 @@ def parse_js(path: str, lang: str, text: str) -> FileFacts:
 
 
 # ---------------------------------------------------------------- heuristic fallback
-_RE_FUNC = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)\s*\(", re.M)
-_RE_ASSIGN_FN = re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)", re.M)
-_RE_CLASS = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)", re.M)
+_IDENT = r"[A-Za-z_$][\w$]*"
+_GENERIC = r"(?:<[^>()]*(?:<[^>()]*>[^>()]*)*>\s*)?"          # <T>, <T extends Foo<U>>
+_RET = r"(?:\s*:\s*[^=;{()]+?(?:\([^)]*\)[^=;{()]*?)?)?"     # TypeScript return type
+_RE_FUNC = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\*?\s+(" + _IDENT + r")\s*"
+                      + _GENERIC + r"\(", re.M)
+_RE_ASSIGN_FN = re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+(" + _IDENT + r")\s*(?::\s*[^=]+?)?=\s*(?:async\s*)?"
+                           r"(?:function\b|" + _GENERIC + r"\([^)]*\)" + _RET + r"\s*=>|" + _IDENT + r"\s*=>)", re.M)
+_RE_CLASS = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+(" + _IDENT + ")", re.M)
+# `res.send = function send(body) {`, `Foo.prototype.bar = async (x) => {`, `exports.handler = function () {`
+_RE_MEMBER_FN = re.compile(r"^\s*(" + _IDENT + r"(?:\." + _IDENT + r")+)\s*=\s*(?:async\s+)?(?:function\b[^(]*\(|"
+                           + _GENERIC + r"\([^)]*\)" + _RET + r"\s*=>|" + _IDENT + r"\s*=>)", re.M)
 _RE_REQUIRE = re.compile(r"""require\(\s*['"]([^'"]+)['"]\s*\)""")
-_RE_IMPORT = re.compile(r"""^\s*import\s+(?:[^'"]*?from\s+)?['"]([^'"]+)['"]""", re.M)
-_RE_ROUTE = re.compile(r"""\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|all|use)\(\s*['"`](/[^'"`]*)['"`]""")
+_RE_REQUIRE_BIND = re.compile(r"""(?:const|let|var)\s+(?:(""" + _IDENT + r""")|\{([^}]*)\})\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)(?:\.(""" + _IDENT + r"""))?""")
+_RE_IMPORT = re.compile(r"""^\s*import\s+([^'"]*?)\s*(?:from\s+)?['"]([^'"]+)['"]""", re.M)
+_RE_ROUTE = re.compile(r"""\b(""" + _IDENT + r""")\.(get|post|put|patch|delete|all|use|options|head)\(\s*['"`](/[^'"`]*)['"`]\s*(,[^;\n]*)?""")
+_RE_USE_NOPATH = re.compile(r"(?<![\w$.])(" + _IDENT + r")\.use\(\s*(?![\s'\"`)])")
+_RE_EXPORT_OBJ = re.compile(r"module\.exports\s*=\s*\{([^}]*)\}")
+_RE_EXPORT_ONE = re.compile(r"module\.exports\s*=\s*(" + _IDENT + r")\s*;?\s*$", re.M)
+_RE_EXPORT_PROP = re.compile(r"\b(?:module\.)?exports\.(" + _IDENT + r")\s*=\s*(" + _IDENT + ")?")
+_RE_EXPORT_DEFAULT = re.compile(r"^\s*export\s+default\s+(?:async\s+)?(?:function\*?\s+|class\s+)?(" + _IDENT + ")", re.M)
+_RE_EXPORT_DECL = re.compile(r"^\s*export\s+(?:async\s+)?(?:function\*?|class|const|let|var)\s+(" + _IDENT + ")", re.M)
+_RE_EXPORT_LIST = re.compile(r"^\s*export\s*\{([^}]*)\}\s*;?\s*$", re.M)
+
+
+def _block_end(text: str, start: int) -> int | None:
+    """Offset just after the brace block that opens at or after `start` (strings and comments skipped)."""
+    i, n, depth, opened = start, len(text), 0, False
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            q = c
+            i += 1
+            while i < n and text[i] != q:
+                i += 2 if text[i] == "\\" else 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl
+        elif text.startswith("/*", i):
+            e = text.find("*/", i + 2)
+            i = n if e < 0 else e + 1
+        elif c == "{":
+            depth += 1
+            opened = True
+        elif c == "}":
+            depth -= 1
+            if opened and depth == 0:
+                return i + 1
+        elif c == ";" and not opened:
+            return i + 1  # `const f = (x) => x * 2;` has no block
+        i += 1
+    return None
+
+
+_KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "yield", "do",
+             "else", "try", "with", "delete", "void", "in", "of", "instanceof", "super", "import", "require", "async"}
+_RE_CALL = re.compile(r"(?<![\w$.])(new\s+)?(" + _IDENT + r"(?:\s*\.\s*" + _IDENT + r")*)\s*\(")
+_RE_METHOD = re.compile(r"^\s*(?:(?:public|private|protected|readonly|override|abstract|static|async)\s+)*"
+                        r"(?:get\s+|set\s+)?\*?\s*(#?" + _IDENT + r")\s*\??\s*" + _GENERIC + r"\([^)]*\)" + _RET + r"\s*\{")
+_RE_OPEN_BRACE = re.compile(r"\s*\{")
+_RE_CONTROL = re.compile(r"^\s*(?:\}\s*)?(if|else\s+if|return|throw|catch)\b(.*)$")
+_RE_ENV = re.compile(r"process\.env(?:\.([A-Za-z_][\w]*)|\[\s*['\"]([A-Za-z_][\w]*)['\"]\s*\])")
+
+
+def _mask(text: str) -> str:
+    """Blank out comments and string contents (keeping offsets and newlines) so regexes only see code."""
+    out, i, n = list(text), 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            q, j = c, i + 1
+            while j < n and text[j] != q:
+                j += 2 if text[j] == "\\" else 1
+            for k in range(i + 1, min(j, n)):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out[i:j] = " " * (j - i)
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            for k in range(i, j):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = j
+        else:
+            i += 1
+    return "".join(out)
+
+
+_RE_INLINE_FN = re.compile(r"\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*(?::[^=]*)?=>|" + _IDENT + r"\s*=>)")
+
+
+def _split_args(code: str, open_pos: int) -> list:
+    """Top-level argument spans [(start, end), ...] of the call whose '(' is at open_pos (code is masked)."""
+    spans, depth, start, i, n = [], 0, open_pos + 1, open_pos, len(code)
+    while i < n:
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                if code[start:i].strip():
+                    spans.append((start, i))
+                return spans
+        elif c == "," and depth == 1:
+            spans.append((start, i))
+            start = i + 1
+        i += 1
+    return spans
+
+
+def _pairs(spec: str) -> list:
+    """'a, b: c, d as e' -> [[a, a], [b, c], [d, e]] (imported/exported name, local name)."""
+    out = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.match(r"(" + _IDENT + r")\s*(?:(?::|\bas\b)\s*(" + _IDENT + r"))?$", part)
+        if m:
+            out.append([m.group(1), m.group(2) or m.group(1)])
+    return out
 
 
 def _heuristic(path: str, text: str) -> FileFacts:
     f = FileFacts(parser="heuristic")
     lines = text.splitlines()
+    starts = [0] + [m.end() for m in re.finditer("\n", text)]  # offset of each line's first character
 
     def line_of(pos):
-        return text.count("\n", 0, pos) + 1
+        return bisect.bisect_right(starts, pos)
 
-    for rx, kind in ((_RE_FUNC, "function"), (_RE_ASSIGN_FN, "function"), (_RE_CLASS, "class")):
+    code = _mask(text)
+    code_lines = code.splitlines()
+
+    def in_code(m, group=0):
+        """False when the match starts inside a comment or string (e.g. a JSDoc usage example)."""
+        pos = m.start(group)
+        return pos < len(code) and (code[pos] == text[pos] or text[pos].isspace())
+
+    seen = set()
+    for rx, kind in ((_RE_FUNC, "function"), (_RE_ASSIGN_FN, "function"), (_RE_CLASS, "class"), (_RE_MEMBER_FN, "method")):
         for m in rx.finditer(text):
+            if not in_code(m, 1):
+                continue
             ln = line_of(m.start(1))
-            f.symbols.append(Symbol(m.group(1), m.group(1), kind, ln, ln, short(lines[ln - 1].strip(), 200),
-                                    "export" in lines[ln - 1], None, ""))
+            qual = _strip_proto(m.group(1))
+            if qual.startswith(("module.exports.", "exports.")):
+                qual = qual.split(".")[-1]
+            if (qual, ln) in seen or qual in ("module.exports", "exports"):
+                continue
+            seen.add((qual, ln))
+            name = qual.split(".")[-1]
+            pos = m.end()
+            if text[pos - 1] == "(":  # skip the parameter list so `f(a = {})` does not look like the body
+                depth = 1
+                while pos < len(text) and depth:
+                    depth += {"(": 1, ")": -1}.get(text[pos], 0)
+                    pos += 1
+            stop = _block_end(text, pos)
+            end = line_of(stop - 1) if stop else ln
+            parent = qual.rsplit(".", 1)[0] if "." in qual else None
+            f.symbols.append(Symbol(name, qual, kind if parent else ("function" if kind == "method" else kind), ln,
+                                    max(end, ln), short(lines[ln - 1].strip(), 200),
+                                    lines[ln - 1].lstrip().startswith("export") or m.group(1).startswith(("exports.", "module.exports.")),
+                                    parent, body_hash(text[m.start():stop] if stop else lines[ln - 1])))
+    # methods inside class bodies: `static async findByEmail(email) {`, `get name() {`, `constructor(x) {`
+    for cls in [sy for sy in f.symbols if sy.kind == "class" and sy.end > sy.start]:
+        depth_at = 0
+        for ln in range(cls.start, cls.end + 1):
+            raw = code_lines[ln - 1] if ln - 1 < len(code_lines) else ""
+            if depth_at == 1:
+                mm = _RE_METHOD.match(raw)
+                if mm and mm.group(1) not in _KEYWORDS:
+                    off = starts[ln - 1] + mm.end()
+                    stop = _block_end(text, off - 1) if text[off - 1] == "{" else _block_end(text, off)
+                    end = line_of(stop - 1) if stop else ln
+                    q = f"{cls.name}.{mm.group(1)}"
+                    f.symbols.append(Symbol(mm.group(1), q, "method", ln, max(end, ln), short(lines[ln - 1].strip().rstrip("{").strip(), 200),
+                                            False, cls.qualname, body_hash(text[off:stop] if stop else lines[ln - 1])))
+            depth_at += raw.count("{") - raw.count("}")
+    bound = set()
+    for m in _RE_REQUIRE_BIND.finditer(text):
+        if not in_code(m):
+            continue
+        ln, mod = line_of(m.start()), m.group(3)
+        if m.group(1):
+            names = [[m.group(4) or "default", m.group(1)]]
+        else:
+            names = [[a, b] for a, b in _pairs(m.group(2))]
+        f.imports.append(Import(ln, mod, names, "cjs"))
+        bound.add((ln, mod))
     for m in _RE_REQUIRE.finditer(text):
-        f.imports.append(Import(line_of(m.start()), m.group(1), [], "cjs"))
+        if not in_code(m):
+            continue
+        ln = line_of(m.start())
+        if (ln, m.group(1)) not in bound:
+            f.imports.append(Import(ln, m.group(1), [], "cjs"))
     for m in _RE_IMPORT.finditer(text):
-        f.imports.append(Import(line_of(m.start()), m.group(1), [], "esm"))
-    for m in _RE_ROUTE.finditer(text):
-        method = "USE" if m.group(2) == "use" else m.group(2).upper()
-        f.routes.append(Route(line_of(m.start()), "express", method, m.group(3), [], m.group(1),
+        kw = m.start() + m.group(0).index("import")
+        if code[kw] != "i":
+            continue  # the statement sits inside a comment
+        clause, names = m.group(1).strip(), []
+        brace = re.search(r"\{([^}]*)\}", clause)
+        if brace:
+            names += _pairs(brace.group(1))
+        ns = re.search(r"\*\s+as\s+(" + _IDENT + ")", clause)
+        if ns:
+            names.append(["*", ns.group(1)])
+        default = re.match(r"(" + _IDENT + r")\s*(?:,|$)", clause)
+        if default and default.group(1) != "type":
+            names.append(["default", default.group(1)])
+        f.imports.append(Import(line_of(m.start()), m.group(2), names, "esm"))
+    route_calls = set()
+
+    def add_route(m, receiver, method, path, handler_spans):
+        handlers = []
+        for i, (a, b) in enumerate(handler_spans):
+            h = text[a:b].strip()
+            if _RE_INLINE_FN.match(code[a:b]):
+                # inline handler: a synthetic symbol, named like the tree-sitter parser names it
+                ln = line_of(a + len(text[a:b]) - len(text[a:b].lstrip()))
+                stop = _block_end(text, code.index("(", a) if code[a:b].lstrip().startswith(("function", "async")) else a)
+                end = line_of(stop - 1) if stop and stop <= b + 1 else ln
+                q = f"handler:{method} {path}@{ln}" + (f"#{i}" if i else "")
+                f.symbols.append(Symbol(f"{method} {path} handler", q, "handler", ln, max(end, ln),
+                                        short(h.split("\n")[0], 200), False, None, body_hash(h)))
+                handlers.append(q)
+            elif re.fullmatch(_IDENT + r"(?:\." + _IDENT + r")*(?:\(\))?", h) or _RE_REQUIRE.fullmatch(h) or \
+                    re.fullmatch(_IDENT + r"(?:\." + _IDENT + r")*\([^()]*\)", h):
+                handlers.append(short(h, 100))
+        f.routes.append(Route(line_of(m.start()), "express", method, path, handlers, receiver,
                               "middleware" if method == "USE" else "route"))
-    f.errors.append("tree-sitter unavailable: heuristic extraction (no calls/control flow; end lines unknown)")
+
+    for m in _RE_ROUTE.finditer(text):
+        if not in_code(m, 1):
+            continue
+        route_calls.add(m.start(1))
+        method = "USE" if m.group(2) == "use" else m.group(2).upper()
+        add_route(m, m.group(1), method, m.group(3), _split_args(code, code.index("(", m.end(2)))[1:])
+    for m in _RE_USE_NOPATH.finditer(code):
+        # app.use(fn) / router.use(cors()) without a path: middleware on '/', when the receiver looks like a router
+        if not re.search(r"(app|router|server|api|routes?)$", m.group(1), re.I) or m.start(1) in route_calls:
+            continue
+        route_calls.add(m.start(1))
+        add_route(m, m.group(1), "USE", "/", _split_args(code, code.index("(", m.end(1)))[:])
+    local = {s.qualname for s in f.symbols}
+    exports = []
+    for m in _RE_EXPORT_OBJ.finditer(text):
+        if not in_code(m, 1):
+            continue
+        exports += [[a, b] for a, b in _pairs(m.group(1))]
+    for m in _RE_EXPORT_ONE.finditer(text):
+        if not in_code(m, 1):
+            continue
+        exports.append(["default", m.group(1)])
+    for m in _RE_EXPORT_PROP.finditer(text):
+        if not in_code(m, 1):
+            continue
+        exports.append([m.group(1), m.group(2) or m.group(1)])
+    for m in _RE_EXPORT_DEFAULT.finditer(text):
+        if not in_code(m, 1):
+            continue
+        exports.append(["default", m.group(1)])
+    for m in _RE_EXPORT_DECL.finditer(text):
+        if not in_code(m, 1):
+            continue
+        exports.append([m.group(1), m.group(1)])
+    for m in _RE_EXPORT_LIST.finditer(text):
+        if not in_code(m, 1):
+            continue
+        exports += [[b, a] for a, b in _pairs(m.group(1))]
+    seen_e = set()
+    for e in exports:
+        if tuple(e) not in seen_e:
+            seen_e.add(tuple(e))
+            f.exports.append(e)
+    exported_locals = {loc for _, loc in f.exports} & local
+    for sy in f.symbols:
+        if sy.qualname in exported_locals:
+            sy.exported = True
+    # calls, control points and env vars, attributed to the innermost enclosing symbol
+    owner_of = [None] * (len(lines) + 2)  # line -> innermost enclosing symbol (larger spans first, inner ones overwrite)
+    for sy in sorted((sy for sy in f.symbols if sy.end >= sy.start), key=lambda sy: sy.start - sy.end):
+        owner_of[sy.start:min(sy.end, len(lines)) + 1] = [sy.qualname] * (min(sy.end, len(lines)) - sy.start + 1)
+
+    def owner(ln):
+        return owner_of[ln] if 0 <= ln < len(owner_of) else None
+
+    def owner_stack(ln):
+        return [sy.qualname for sy in sorted(f.symbols, key=lambda sy: sy.end - sy.start) if sy.start <= ln <= sy.end]
+
+    for m in _RE_CALL.finditer(code):
+        expr = re.sub(r"\s+", "", m.group(2))
+        head = expr.split(".")[0]
+        if head in _KEYWORDS or expr in _KEYWORDS:
+            continue
+        before = code[max(0, m.start() - 20):m.start()]
+        if re.search(r"\bfunction\*?\s*$", before):
+            continue  # a declaration, not a call
+        line_start = code.rfind("\n", 0, m.start()) + 1
+        if re.fullmatch(r"\s*(?:(?:static|async|get|set)\s+)*\*?\s*", code[line_start:m.start()]):
+            depth, j = 1, m.end()
+            while j < len(code) and depth:
+                depth += {"(": 1, ")": -1}.get(code[j], 0)
+                j += 1
+            if _RE_OPEN_BRACE.match(code, j):
+                continue  # method definition `name(args) {`, not a call
+        ln = line_of(m.start())
+        name = expr.split(".")[-1]
+        recv = head if "." in expr else None
+        caller = owner(ln)
+        if m.start(2) in route_calls and (caller or "").startswith("handler:"):
+            # the registration call itself belongs to the enclosing code, not to the inline handler it registers
+            caller = next((q for q in owner_stack(ln) if not q.startswith("handler:")), None)
+        f.calls.append(Call(ln, caller, ("new " + expr) if m.group(1) else expr, name, recv))
+        if name in RESPOND_METHODS and recv in ("res", "response", "reply", "ctx", "h"):
+            f.controls.append(Control(ln, owner(ln), "respond", short(lines[ln - 1].strip()),
+                                      classify_outcome("respond", lines[ln - 1])))
+        if name == "listen" and recv and re.search(r"(app|server|fastify)", recv, re.I):
+            f.entry_reasons.append(f"{expr}() starts a server (line {ln})")
+    for ln, raw in enumerate(code_lines, 1):
+        m = _RE_CONTROL.match(raw)
+        if not m:
+            continue
+        kind = "if" if "if" in m.group(1) else m.group(1)
+        src = lines[ln - 1].strip().lstrip("}").strip().rstrip("{").strip()
+        f.controls.append(Control(ln, owner(ln), kind, short(src), classify_outcome(kind, src)))
+    for m in _RE_ENV.finditer(text):
+        if not in_code(m):
+            continue
+        f.env_vars.append([line_of(m.start()), m.group(1) or m.group(2)])
+    f.errors.append("tree-sitter unavailable: heuristic extraction (regex; lower confidence, no type info)")
     return f

@@ -129,5 +129,7 @@ def limitations(store, cov) -> list:
         notes.append({"code": "partial-or-failed-files", "detail": [{"file": r[0], "error": r[1]} for r in partial]})
     if cov["calls_total"]:
         notes.append({"code": "unresolved-calls", "detail": {"unresolved": cov["calls_unresolved"], "total": cov["calls_total"]}})
+    from .analyzer import parser_warnings
+    notes += parser_warnings(store)
     notes.append({"code": "static-analysis", "detail": "Dynamic dispatch, DI, reflection and config-driven wiring are not resolved."})
     return notes
