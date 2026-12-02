@@ -44,7 +44,15 @@ label. The agent turns facts into explanations, and every explanation it saves i
 | `testing.py` | Runner detection, related-test planning, approval-gated execution, result parsing |
 | `runtime/` | Python `sitecustomize` profiler hook; Node `--require` hook (Proxy-wrapped exports) |
 | `explain.py` | Explanation/flow schema validation and storage |
-| `report.py` | Builds data bundle, `report.md`, copies HTML app assets, writes `data.js` |
+| `report.py` | Builds data bundle (incl. brief, Mermaid, tours, quiz, hotspots), `report.md`, copies HTML app assets, writes `data.js` |
+| `rank.py` | Weighted PageRank over imports + resolved calls, tier penalties, teachable top-down reading order |
+| `brief.py` | One-screen project brief: identity, run commands, ports, env names, layers, read-first, features, first flow, glossary |
+| `diagram.py` | Mermaid: system map / core-file graph, sequence diagram from a flow |
+| `history.py` | Git mining: hotspots, `why` (log -L, PR/issue links, blame), recent activity — `history-observed` |
+| `tour.py` | CodeTour export (onboarding, flow), narration notes, anchor validation |
+| `quiz.py` | Fact-based question generation, grading, Leitner learner model (`learning/progress.json`) |
+| `parsers/go_java.py` | Tree-sitter Go/Java: symbols, imports, calls with declared receiver types, routes, outcomes, env names |
+| `resolve_static.py` | Go/Java resolution: module/package imports, typed calls, overloads by arity, route handlers, test links |
 | `i18n/*.json` | UI strings + templated sentences (en, hi, hinglish) |
 
 ## 3. Data model (SQLite `knowledge/index.db`)
@@ -52,7 +60,8 @@ label. The agent turns facts into explanations, and every explanation it saves i
 - `files(path, lang, role, size, lines, hash, status, parser, error, analyzed_at)`
 - `symbols(id, file, name, qualname, kind, start_line, end_line, signature, exported, parent, body_hash)`
 - `imports(file, line, module, resolved, names, kind, external)`
-- `calls(file, line, caller, callee_expr, callee_name, resolved_id, resolution)`
+- `calls(file, line, caller, callee_expr, callee_name, resolved_id, resolution, rtype)` — `rtype`: declared receiver
+  type (+ `#argc` for Java), added in v0.4 by an automatic `ALTER TABLE`
 - `routes(file, line, framework, method, path, handlers, mount_prefix)`
 - `control(file, symbol, line, kind, text, outcome)` — if/else/return/throw/try/catch/await; outcome success/failure/neutral
 - `env_vars(file, line, name)` — names only

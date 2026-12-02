@@ -10,7 +10,13 @@
 | `viz.js` | Dependency-free SVG animation: system map, flow stage, count-up. Honors `prefers-reduced-motion`. |
 | `vendor/cytoscape.min.js` | Graph layout/interaction (MIT, vendored, ~430 KB). Only third-party dependency. |
 
-Sections of the HTML app: Overview (animated hero with counted stats, detected storages, compact system map) ·
+Sections of the HTML app: **Start here** (the landing page — `ct brief` on one screen: purpose, read-first files with
+key symbols, how to run, layer chain, the first request to trace with a link into the flow player, features, domain
+words, git hotspots, questions to ask next) · **Practice & tours** (CodeTour walkthroughs from `.codebase-tutor/tours/`
+stepped with synced, highlighted code; the generated quiz with instant feedback and evidence blocks; score) ·
+`report.md` also opens with the brief and a Mermaid architecture diagram, and every saved flow gets a Mermaid
+sequence diagram (renders on GitHub/GitLab). Before generating: `ct tour onboarding` so the team gets a tour.
+Overview (animated hero with counted stats, detected storages, compact system map) ·
 Data Flow (system map from `dataflow.system_map`: layered columns client → entry → routing → middleware → handlers →
 services → data → library → storage; storage/external nodes with kind icons — database, cache, session, files,
 external API, queue, auth, email, cloud, views; animated packets per edge kind (request / imports-calls /

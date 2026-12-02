@@ -81,8 +81,30 @@ Legend: [x] done · [~] MVP / partial · [ ] not started
       tree-sitter is present, and explains `externally-managed-environment`
 - [x] Test suite runs on Python 3.9–3.13; without tree-sitter, precise-parsing tests are skipped with the reason
 
+## v0.4 — Least effort, most understanding (research: `docs/ROADMAP_100X.md`)
+- [x] Market + learning-science research (Understand-Anything, DeepWiki, GitNexus, code-review-graph, Codebase-Memory,
+      Unblocked, CodeTour skills, Lacy 2026 tours study, Anthropic 2026 skill-formation RCT, PRIMM, hotspots)
+- [x] `ct brief`: project on one screen (purpose, run commands, ports, env names, layers, read-first, features,
+      first flow, domain words, hotspots, next questions); auto-scan on first use
+- [x] `ct rank`: weighted PageRank over imports + calls, tier penalty for examples/docs/tests, signals per file;
+      top-down reading order (entry → route files → dependencies; callers before callees; library public API first)
+- [x] `ct diagram architecture|flow`: Mermaid system map / core-file graph and sequence diagrams (validated with Mermaid 11)
+- [x] `ct why` (git log -L, PR/issue links, blame owners) and `ct hotspots` (commits × size, single owners); label `history-observed`
+- [x] `ct quiz` (predict / where / handler / caller / order) + `ct quiz check` + `ct progress` (Leitner boxes)
+- [x] `ct tour onboarding|flow|validate`: CodeTour files with hash-checked anchors and agent narration
+- [x] Report: *Start here* landing page and *Practice & tours* tab (tour player + quiz), en/hi/hinglish; Mermaid in report.md
+- [x] Go + Java extractors (Tree-sitter): typed receiver resolution, interface calls inferred, Java overloads by arity,
+      Gin/Echo/Chi/Fiber/net/http routes incl. groups and register functions, Spring MVC/JAX-RS routes, outcomes,
+      env names, Go same-package and Maven mirrored-path test links, go.mod/Maven/Gradle stack + run commands
+- [x] SKILL.md rewritten: answer skeleton, first-contact playbook, PRIMM, practice loop, comprehension-debt mode
+- [x] Fixes: root manifest over nested examples; JVM package folders not treated as examples
+- [x] 88 tests (Go/Java, learning features, browser test of the new tabs)
+
 ## Next
-- [ ] Go / Java / Rust / C# extractors
+- [ ] MCP server (`ct mcp`) for Cursor / Windsurf / Copilot
+- [ ] Interface → implementations hints (Go method sets, Java `implements`)
+- [ ] Domain view (business capabilities → flows)
+- [ ] C# / Kotlin / Rust extractors
 - [ ] Type-aware TS resolution (compiler API helper); optional SCIP import
 - [ ] NestJS / Spring / Django CBV / `register_blueprint` / `include_router` wiring
 - [ ] Validate on React, Next.js and a large TS monorepo

@@ -51,6 +51,25 @@ CATALOG = {
     "prettier": ("lint", "Prettier"), "ruff": ("lint", "Ruff"), "flake8": ("lint", "flake8"), "black": ("lint", "Black"),
     "mypy": ("lint", "mypy"),
 }
+# Go modules / Maven / Gradle coordinates (matched as substrings of the module path or artifactId)
+JVM_GO_CATALOG = [
+    ("github.com/gin-gonic/gin", "framework", "Gin"), ("github.com/labstack/echo", "framework", "Echo"),
+    ("github.com/go-chi/chi", "framework", "chi"), ("github.com/gofiber/fiber", "framework", "Fiber"),
+    ("github.com/gorilla/mux", "framework", "gorilla/mux"), ("google.golang.org/grpc", "framework", "gRPC"),
+    ("gorm.io/gorm", "database", "GORM"), ("github.com/jackc/pgx", "database", "PostgreSQL (pgx)"),
+    ("github.com/lib/pq", "database", "PostgreSQL (lib/pq)"), ("go.mongodb.org/mongo-driver", "database", "MongoDB driver"),
+    ("github.com/redis/go-redis", "database", "Redis"), ("github.com/go-redis/redis", "database", "Redis"),
+    ("github.com/go-sql-driver/mysql", "database", "MySQL"), ("github.com/jmoiron/sqlx", "database", "sqlx"),
+    ("github.com/golang-jwt/jwt", "auth", "JWT (golang-jwt)"), ("github.com/segmentio/kafka-go", "queue", "Kafka"),
+    ("github.com/stretchr/testify", "test", "testify"), ("github.com/spf13/cobra", "framework", "Cobra CLI"),
+    ("spring-boot-starter-webflux", "framework", "Spring WebFlux"), ("spring-boot-starter-web", "framework", "Spring Boot (web)"),
+    ("spring-boot-starter-data-jpa", "database", "Spring Data JPA"), ("spring-boot-starter-data-mongodb", "database", "Spring Data MongoDB"),
+    ("spring-boot-starter-data-redis", "database", "Redis (Spring Data)"), ("spring-boot-starter-security", "auth", "Spring Security"),
+    ("hibernate-core", "database", "Hibernate"), ("postgresql", "database", "PostgreSQL JDBC"), ("mysql-connector", "database", "MySQL JDBC"),
+    ("spring-kafka", "queue", "Kafka (Spring)"), ("jjwt", "auth", "JWT (jjwt)"), ("junit-jupiter", "test", "JUnit 5"),
+    ("spring-boot-starter-test", "test", "Spring Boot Test"), ("mockito", "test", "Mockito"), ("jersey", "framework", "Jersey (JAX-RS)"),
+    ("quarkus", "framework", "Quarkus"), ("micronaut", "framework", "Micronaut"), ("lombok", "build", "Lombok"),
+]
 LOCK_MANAGERS = {"package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "yarn.lock": "yarn", "pnpm-lock.yaml": "pnpm",
                  "bun.lockb": "bun", "poetry.lock": "poetry", "Pipfile.lock": "pipenv", "uv.lock": "uv",
                  "Cargo.lock": "cargo", "go.sum": "go modules", "Gemfile.lock": "bundler", "composer.lock": "composer"}
@@ -201,12 +220,34 @@ def detect(root: Path, paths: list, store) -> dict:
                     if mm:
                         entry_points.append({"file": None, "reason": f"console script {mm.group(1)} -> {mm.group(2)}:{mm.group(3)}",
                                              "evidence": {"file": m, "line": _line_of(text, mm.group(0).strip())}})
-            if not out.get("project"):
+            # the repository's own (root) manifest wins over nested example/sub-package manifests
+            if not out.get("project") or ("/" in (out["project"][0].get("file") or "") and "/" not in m):
                 nm = re.search(r'^name\s*=\s*"([^"]+)"', text, re.M)
                 desc = re.search(r'^description\s*=\s*"([^"]+)"', text, re.M)
+                ver = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
                 if nm:
-                    out["project"] = [{"name": nm.group(1), "description": desc.group(1) if desc else None, "file": m,
+                    out["project"] = [{"name": nm.group(1), "version": ver.group(1) if ver else None,
+                                       "description": desc.group(1) if desc else None, "file": m,
                                        "line": _line_of(text, nm.group(0))}]
+    for m in sorted(p for p in paths if posixpath.basename(p) in ("go.mod", "pom.xml", "build.gradle", "build.gradle.kts")):
+        text = _read(root, m)
+        for needle, cat, label in JVM_GO_CATALOG:
+            if needle in text:
+                add(cat, label, m, _line_of(text, needle))
+        if posixpath.basename(m) == "pom.xml" and (not out.get("project") or "/" in (out["project"][0].get("file") or "")):
+            body = re.sub(r"<parent>.*?</parent>|<dependencies>.*", "", text, flags=re.S)
+            art = re.search(r"<artifactId>([^<]+)</artifactId>", body)
+            if art and "/" not in m:
+                ver = re.search(r"<version>([^<]+)</version>", body)
+                desc = re.search(r"<description>([^<]+)</description>", body)
+                out["project"] = [{"name": art.group(1), "version": ver.group(1) if ver else None,
+                                   "description": desc.group(1).strip() if desc else None, "file": m,
+                                   "line": _line_of(text, art.group(0))}]
+        if posixpath.basename(m) == "go.mod" and "/" not in m and not out.get("project"):
+            mod = re.search(r"^module\s+(\S+)", text, re.M)
+            if mod:
+                out["project"] = [{"name": mod.group(1).split("/")[-1], "description": f"Go module {mod.group(1)}",
+                                   "file": m, "line": _line_of(text, mod.group(0))}]
     for p in paths:
         base = posixpath.basename(p)
         if base in LOCK_MANAGERS:

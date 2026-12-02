@@ -6,6 +6,18 @@ Google Antigravity, OpenCode and with DeepSeek models (Agent Skills format): typ
 
 **Understand → Explore → Trace → Learn → Modify → Simulate → Verify → Compare → Understand again.**
 
+**New in v0.4 — least effort, most understanding**
+- `/codebase-tutor` alone → **the project on one screen**: what it is, how to run it, the layers, the 5 files to read
+  first *in the right order* (PageRank + top-down), the first request to trace, domain words, where the team works.
+- **Pictures in chat**: Mermaid architecture and request sequence diagrams (`ct diagram`).
+- **"Why is this code like this?"** from git history: the commits, PRs and owners behind exact lines (`ct why`).
+- **Practice that sticks**: fact-checked quizzes (predict / locate / who-calls / order-the-steps) and spaced
+  repetition progress (`ct quiz`, `ct progress`).
+- **Code tours** for VS Code/Cursor (CodeTour) and inside the report (`ct tour`).
+- **Go and Java** (Gin, Echo, Chi, Fiber, net/http; Spring MVC, JAX-RS): typed call resolution through struct
+  fields / Spring-injected fields, routes with group prefixes, test links.
+- Report lands on **Start here**; new **Practice & tours** tab. Research and roadmap: [`docs/ROADMAP_100X.md`](docs/ROADMAP_100X.md).
+
 - A deterministic engine (`scripts/ct.py`, Python, no LLM) indexes the repo with Tree-sitter / Python `ast` into a local
   SQLite knowledge base, incrementally.
 - The agent explains, teaches and reviews — and every explanation it saves is validated against exact, hash-checked
@@ -27,11 +39,11 @@ cd codebase-tutor
 
 # Windows
 python scripts/install_skill.py --agent all      # Claude Code, Codex, Antigravity (+ OpenCode reads these too)
-python -m pip install -r requirements.txt         # precise JS/TS parsing
+python -m pip install -r requirements.txt         # precise JS/TS parsing + Go/Java support
 
 # macOS / Linux
 python3 scripts/install_skill.py --agent all
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r requirements.txt        # precise JS/TS parsing + Go/Java support
 
 # alternatives
 npx skills add Gauravkkaushal/codebase-tutor      # open skills CLI
@@ -49,15 +61,20 @@ Open any project in your AI tool and type the skill name followed by the task:
 | OpenCode | Name the skill in your prompt, e.g. `use codebase-tutor: how does login work here?` (OpenCode loads skills via its `skill` tool; it does not create a `/codebase-tutor` slash command) |
 | DeepSeek | run it inside Claude Code or OpenCode, then use that tool's syntax |
 
-`/codebase-tutor` alone gives an overview and a learning path. Full guide, DeepSeek setup and troubleshooting:
+`/codebase-tutor` alone gives the project on one screen, a diagram, and what to read first. More things to say:
+`/codebase-tutor quiz me`, `/codebase-tutor why is validateToken written like this?`,
+`/codebase-tutor make an onboarding code tour`, `/codebase-tutor maine AI se ye app banwaya, mujhe samjhao`. Full guide, DeepSeek setup and troubleshooting:
 [`docs/USE_WITH_ANY_AI.md`](docs/USE_WITH_ANY_AI.md).
 
 ## The engine on its own (optional)
 
 ```bash
 # The AI runs these for you; you can also run them directly:
-python scripts/ct.py -C /path/to/repo scan
-python scripts/ct.py -C /path/to/repo overview
+python scripts/ct.py -C /path/to/repo brief --text              # project on one screen (scans automatically)
+python scripts/ct.py -C /path/to/repo diagram architecture --text  # Mermaid picture
+python scripts/ct.py -C /path/to/repo why authenticate --text      # commits/PRs behind those lines
+python scripts/ct.py -C /path/to/repo quiz --text                  # practice questions
+python scripts/ct.py -C /path/to/repo tour onboarding              # CodeTour walkthrough
 python scripts/ct.py -C /path/to/repo trace "POST /login" --text
 python scripts/ct.py -C /path/to/repo symbol authenticate --text
 python scripts/ct.py -C /path/to/repo context authenticate --task "lock account after 5 failures" --text
@@ -79,7 +96,7 @@ python scripts/ct.py -C /path/to/repo report --lang hinglish     # -> .codebase-
 | `assets/report/` | HTML/CSS/JS report app + vendored Cytoscape.js (MIT) |
 | `adapters/` | Install/permission notes per agent |
 | `docs/` | Product spec, technical architecture, competitor analysis, roadmap, validation results |
-| `tests/` | 34 automated tests with fixture repos (incl. a real-browser report test) + `acceptance_test.py` (Definition of Done, run against an Express clone) |
+| `tests/` | 88 automated tests with fixture repos (JS, Python, MERN, Go/Gin, Java/Spring; incl. a real-browser report test) + `acceptance_test.py` (Definition of Done, run against an Express clone) |
 
 ## Safety model
 
@@ -87,13 +104,17 @@ No repository code runs without `--yes`, and the skill requires the agent to sho
 first. `.env` values are never read; obvious secrets are redacted in excerpts and reports. Generated data stays in
 `<repo>/.codebase-tutor/` (it ships its own `.gitignore`; explanations and config can be committed).
 
-## Honest limitations (v0.1)
+## Honest limitations (v0.4)
 
-- Symbol-level analysis for Python, JavaScript, TypeScript, TSX only; other languages are inventoried, not parsed.
-- Static call resolution is heuristic beyond imports/lexical scope; 37–71% of call sites stay unresolved on real repos
-  (reported per step, never drawn as verified).
-- DI/decorator frameworks (NestJS, Spring), `register_blueprint(url_prefix=…)`, FastAPI `include_router(prefix=…)`
-  are not wired yet.
+- Symbol-level analysis for Python, JavaScript, TypeScript, TSX, Go and Java (Go/Java need `tree-sitter-go` /
+  `tree-sitter-java`); other languages are inventoried, not parsed.
+- Static call resolution is heuristic beyond imports, lexical scope and declared types; 27–42% of call sites stay
+  unresolved on the real repos we measured (reported per step, never drawn as verified). Calls through interfaces /
+  Spring beans are labelled structurally inferred.
+- NestJS decorators, `register_blueprint(url_prefix=…)`, FastAPI `include_router(prefix=…)`, Chi `r.Route(...)`
+  closures and inherited Spring Data methods (`JpaRepository.save`) are not wired yet.
+- Quizzes and tours are generated from facts; they do not yet adapt to free-text answers, and no learner study has
+  been run.
 - Node runtime tracing sees only calls through repo module exports (CommonJS); marked experimental.
 - Not yet run inside Codex/Antigravity, on React/Next.js repos, or with real learners — see `docs/VALIDATION.md`.
 

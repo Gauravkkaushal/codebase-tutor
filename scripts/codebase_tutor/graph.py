@@ -75,7 +75,11 @@ def _tier(path: str, role: str | None) -> int:
     """0 = the project's own code, 1 = examples/docs/benchmarks/tooling, 2 = tests: core code is what people ask about."""
     if role == "test":
         return 2
-    parts = path.lower().split("/")[:-1]
+    low = path.lower()
+    m = re.search(r"(^|/)src/main/(java|kotlin|scala)/", low)
+    if m:  # JVM package folders (org/springframework/samples/...) are names, not "examples" folders
+        low = low[: m.start()] + "/"
+    parts = low.split("/")[:-1]
     return 1 if any(p in _SECONDARY_DIRS for p in parts) else 0
 
 
@@ -285,7 +289,7 @@ def tests_for(store, root, sid: int | None = None, path: str | None = None, limi
     if s:
         name = s["name"]
         pat = re.compile(r"\b" + re.escape(name) + r"\b")
-        for r in store.q("SELECT path FROM files WHERE role='test' AND lang IN ('python','javascript','typescript','tsx')"):
+        for r in store.q("SELECT path FROM files WHERE role='test' AND lang IN ('python','javascript','typescript','tsx','go','java')"):
             tf = r["path"]
             base = posixpath.basename(tf).lower()
             if name.lower() in base and len(name) > 2:
@@ -413,7 +417,7 @@ def orphans(store) -> list:
     """Source files nobody imports and that are not entry points (candidates for dead code or dynamic loading)."""
     imported = {r[0] for r in store.q("SELECT DISTINCT resolved FROM imports WHERE resolved IS NOT NULL")}
     entries = {r[0] for r in store.q("SELECT path FROM files WHERE entry IS NOT NULL")}
-    rows = store.q("SELECT path FROM files WHERE role='source' AND lang IN ('python','javascript','typescript','tsx') AND status IN ('analyzed','partial')")
+    rows = store.q("SELECT path FROM files WHERE role='source' AND lang IN ('python','javascript','typescript','tsx','go','java') AND status IN ('analyzed','partial')")
     return [r[0] for r in rows if r[0] not in imported and r[0] not in entries
             and not posixpath.basename(r[0]).startswith(("index.", "__init__", "main.", "app.", "server.", "manage."))]
 

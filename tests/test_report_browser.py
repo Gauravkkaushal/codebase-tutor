@@ -13,6 +13,7 @@ def test_report_renders_without_errors(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     run_ct(js_repo, "trace", "POST /api/auth/login")
     run_ct(js_repo, "context", "signToken")
+    run_ct(js_repo, "tour", "onboarding")
     r = run_ct(js_repo, "report")
     url = Path(r["index_html"]).as_uri()
     errors = []
@@ -21,7 +22,19 @@ def test_report_renders_without_errors(js_repo, run_ct):
         pg = b.new_page()
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-        for tab in ("overview", "architecture", "dataflow", "flows", "code", "learn", "contribute", "changes", "simulation"):
+        pg.goto(url)
+        pg.wait_for_timeout(300)
+        assert "Read these first" in pg.inner_text("main") and "src/server.js" in pg.inner_text("main")  # lands on Start here
+        assert pg.locator(".layer-box").count() >= 2
+        pg.goto(url + "#/practice")
+        pg.wait_for_timeout(250)
+        assert pg.locator(".tour-steps .step").count() >= 5
+        pg.click("#t-next")
+        assert "2/" in pg.inner_text("#main .card strong >> nth=0") or "Step 2" in pg.inner_text("main")
+        first = pg.locator(".quiz").first
+        first.locator(".choice, .reveal").first.click()
+        assert first.locator(".answer").is_visible()
+        for tab in ("start", "overview", "architecture", "dataflow", "flows", "code", "learn", "practice", "contribute", "changes", "simulation"):
             pg.goto(url + "#/" + tab)
             pg.wait_for_timeout(250)
             assert pg.inner_text("main h1")

@@ -109,7 +109,7 @@ def build_data(store, root: Path, lang: str) -> dict:
     roles = {r["path"]: (r["role"], r["lang"], r["lines"] or 0, r["status"]) for r in store.q("SELECT path, role, lang, lines, status FROM files")}
     sym_count = {r[0]: r[1] for r in store.q("SELECT file, COUNT(*) FROM symbols GROUP BY file")}
     file_nodes = [{"id": p, "module": module_of(p), "lang": v[1], "lines": v[2], "symbols": sym_count.get(p, 0),
-                   "layer": layer_hint(p)} for p, v in roles.items() if v[0] == "source" and v[1] in ("python", "javascript", "typescript", "tsx")]
+                   "layer": layer_hint(p)} for p, v in roles.items() if v[0] == "source" and v[1] in ("python", "javascript", "typescript", "tsx", "go", "java")]
     for n in mg["nodes"]:
         n["layer"] = layer_hint(n["id"] + "/")
     max_syms = int(cfg["report"].get("max_symbols_indexed", 30000))
@@ -143,6 +143,17 @@ def build_data(store, root: Path, lang: str) -> dict:
             continue
         sources[p] = [redact_line(x)[0] for x in lines]
         used += size
+    learning = _learning_bundle(store, root)
+    for obj in (learning.get("brief"), learning.get("tours"), learning.get("quiz")):
+        extra = set()
+        _collect_refs(obj, extra)
+        for p in extra:
+            if p in roles and p not in sources and roles[p][3] not in ("secret", "binary", "skipped-large"):
+                try:
+                    lines = read_lines(root, p)
+                except EvidenceError:
+                    continue
+                sources[p] = [redact_line(x)[0] for x in lines]
     files = [{"path": p, "role": v[0], "lang": v[1], "lines": v[2], "status": v[3], "embedded": p in sources,
               "module": module_of(p), "layer": layer_hint(p)} for p, v in sorted(roles.items())]
     gi = ov["git"]
@@ -156,7 +167,40 @@ def build_data(store, root: Path, lang: str) -> dict:
             "system_map": _jsonable(system_map(store, root=root)),
             "symbols": symbols, "symbol_edges": sym_edges, "imports": imports, "files": files, "sources": sources,
             "flows": flows, "explanations": explanations, "contexts": contexts, "changes": changes,
-            "test_runs": runs, "runtime": traces}
+            "test_runs": runs, "runtime": traces, **learning}
+
+
+def _learning_bundle(store, root: Path) -> dict:
+    """Start-here brief, Mermaid diagrams, saved tours, a practice quiz and git hotspots. Each part is optional:
+    a failure in one never blocks the report."""
+    out = {"brief": None, "diagrams": {}, "tours": [], "quiz": None, "hotspots": None}
+    try:
+        from .brief import brief
+        out["brief"] = _jsonable(brief(store, root))
+    except Exception as e:  # pragma: no cover - defensive
+        out["brief_error"] = str(e)
+    try:
+        from .diagram import architecture
+        out["diagrams"]["architecture"] = architecture(store, root=root)["mermaid"]
+    except Exception:
+        pass
+    for p in sorted((data_dir(root) / "tours").glob("*.tour")) if (data_dir(root) / "tours").exists() else []:
+        try:
+            out["tours"].append(json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    try:
+        from .quiz import generate
+        out["quiz"] = generate(store, root, n=8, seed=store.get_meta("last_snapshot") or "report")
+    except Exception:
+        pass
+    try:
+        from .history import hotspots
+        h = hotspots(root, store, max_commits=500, limit=10)
+        out["hotspots"] = h if h.get("available") and h["commits_analysed"] >= 20 else None
+    except Exception:
+        pass
+    return out
 
 
 def _jsonable(obj):
@@ -232,6 +276,30 @@ def render_markdown(data: dict, lang: str) -> str:
     for lv in ("verified-source", "structurally-inferred", "test-verified", "runtime-observed", "not-verified"):
         L.append(f"> - **{T('v_' + lv)}** — {T('v_' + lv + '_desc')}")
     L.append("")
+    # Start here (brief + picture)
+    b = data.get("brief")
+    if b:
+        L.append(f"## {T('nav_start')}")
+        if b.get("readme"):
+            L.append(f"{b['readme']['text']} ({_cite(b['readme']['file'], b['readme']['line'])})")
+            L.append("")
+        cmds = (b["run"].get("install") or []) + (b["run"].get("commands") or [])
+        if cmds:
+            L.append(f"**{T('st_run')}** — _{T('st_run_note')}_")
+            L.append("```bash")
+            L += [c["command"] for c in cmds]
+            L.append("```")
+        if data.get("diagrams", {}).get("architecture"):
+            L += ["```mermaid", data["diagrams"]["architecture"], "```", ""]
+        if b.get("read_first"):
+            L.append(f"**{T('st_read_first')}**")
+            for i, r in enumerate(b["read_first"], 1):
+                L.append(f"{i}. {_cite(r['file'])} — {'; '.join(r['signals'][:2])}")
+            L.append("")
+        if b.get("first_flow"):
+            ff = b["first_flow"]
+            L.append(f"**{T('st_first_flow')}:** `{ff['target']}` → `{ff['handler']}` ({_cite(ff['file'], ff['line'])})")
+            L.append("")
     # Overview
     L.append(f"## 1. {T('nav_overview')}")
     proj = ov.get("project") or {}
@@ -344,6 +412,11 @@ def render_markdown(data: dict, lang: str) -> str:
                 L.append(f"{'  ' * st.get('depth', 0)}{st['n']}. {mark} {st['text']} — {_cite(st['file'], st['line'])}{ver}{stale}")
             if fl.get("unresolved_steps"):
                 L.append(f"\n{T('flow_unresolved_note', n=fl['unresolved_steps'])}")
+            try:
+                from .diagram import sequence
+                L += ["", "```mermaid", sequence(fl)["mermaid"], "```"]
+            except Exception:
+                pass
             L.append("")
     # Contributions
     if data["contexts"]:

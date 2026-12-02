@@ -65,6 +65,8 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
+        if "rtype" not in {r[1] for r in self.db.execute("PRAGMA table_info(calls)")}:  # v0.4 migration
+            self.db.execute("ALTER TABLE calls ADD COLUMN rtype TEXT")
         if self.get_meta("schema_version") is None:
             self.set_meta("schema_version", str(SCHEMA_VERSION))
         self.db.commit()
@@ -118,8 +120,8 @@ class Store:
         db.executemany("INSERT INTO exports(file,name,local) VALUES(?,?,?)",
                        [(path, e[0], e[1]) for e in facts["exports"]])
         db.executemany(
-            "INSERT INTO calls(file,line,caller,expr,name,receiver) VALUES(?,?,?,?,?,?)",
-            [(path, c["line"], c["caller"], c["expr"], c["name"], c["receiver"]) for c in facts["calls"]])
+            "INSERT INTO calls(file,line,caller,expr,name,receiver,rtype) VALUES(?,?,?,?,?,?,?)",
+            [(path, c["line"], c["caller"], c["expr"], c["name"], c["receiver"], c.get("rtype")) for c in facts["calls"]])
         db.executemany(
             "INSERT INTO routes(file,line,framework,method,path,handlers,router,kind) VALUES(?,?,?,?,?,?,?,?)",
             [(path, r["line"], r["framework"], r["method"], r["path"], json.dumps(r["handlers"]), r["router"], r["kind"])

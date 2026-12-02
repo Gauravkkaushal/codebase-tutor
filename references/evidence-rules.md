@@ -8,6 +8,7 @@
 | `structurally-inferred` | Reasoned from structure but not proven: `this.x()` matched by name, unique-name matches, layer hints from folder names, guard conditions of an outcome, any static flow as a whole. | `resolution=structurally-inferred`, `ct trace` outcomes |
 | `test-verified` | A test that exercises the behaviour was **executed** by `ct tests run --yes` and **passed** in a recorded run (commit + dirty flag recorded). | `.codebase-tutor/runs/tests/*/result.json` |
 | `runtime-observed` | The call/event appears in a `ct runtime --yes` trace. | `.codebase-tutor/runs/runtime/*/trace.json` |
+| `history-observed` | Read from git: commits, messages, linked PR/issue numbers, authors, blame (`ct why`, `ct hotspots`). It records what people wrote then — context for *why*, never proof of current behaviour. Shallow clones are partial. | `ct why`, `ct hotspots` |
 | `partially-verified` | Part of a multi-step claim is verified, part is not. Say which part. | — |
 | `not-verified` | You believe it but have not checked. Prefer checking; otherwise label it and say how to verify. | — |
 

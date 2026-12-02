@@ -100,3 +100,33 @@ including real mocha runs (16 + 10 tests passed) and a runtime trace. Agent-leve
 Hinglish) answered via the skill; all 25 citations verified by `ct verify --file` (0 problems). Bug found and fixed:
 same-line call/return ordering in flows. Pending: the user's own verification checklist (`VERIFY-CHECKLIST.md`) and a
 run on native Windows Python.
+
+## 10. v0.4.0 (2026-12-02)
+
+`python -m pytest` → **88 passed** (Linux, Python 3.13, Chrome via Playwright), including new tests for `brief`, `rank`,
+diagrams, `why`/`hotspots`, tours (anchor staleness), quizzes + Leitner progress, Go (Gin) and Java (Spring) fixtures,
+and the report's *Start here* / *Practice & tours* tabs. Without tree-sitter (`CT_NO_TREE_SITTER=1`): 32 passed,
+56 skipped (precise-parsing tests), 0 failed.
+
+| Repo | Scan | `brief` | `report` | Call sites | Unresolved |
+|---|---:|---:|---:|---:|---:|
+| expressjs/express | 0.7 s | 0.2 s | 0.4 s | 11,664 | 42% |
+| pallets/flask | 0.6 s | 0.2 s | 0.5 s | 3,961 | 37% |
+| spring-projects/spring-petclinic (Java) | 0.3 s | 0.1 s | 0.2 s | 1,721 | 27% |
+| gothinkster/golang-gin-realworld-example-app (Go) | 0.3 s | 0.1 s | 0.2 s | 2,228 | 40% |
+
+Spot checks (read against the source):
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Express read-first order | `index.js → lib/express.js → lib/application.js → lib/response.js → lib/request.js → lib/utils.js` (v0.3 started with example apps) |
+| 2 | Flask identity + read-first | "Flask 3.2.0.dev" from root `pyproject.toml` (v0.3 showed `flask-example-celery`); starts at `src/flask/__init__.py` (public API) |
+| 3 | Gin realworld routes | `PUT /api/articles/:slug` etc.: prefixes from `v1 := r.Group("/api")` + `articles.ArticlesRegister(v1.Group("/articles"))` applied to routes inside the register function |
+| 4 | Go fixture flow `POST /api/users` | `h.svc.Register` resolved through the struct field type (verified), `s.repo.Exists` through interface `UserStore` (structurally inferred), `return nil, ErrExists` failure, bare `return` neutral, `c.JSON(http.StatusBadRequest…)` failure |
+| 5 | Spring fixture + petclinic | `userService.register()` via injected field type (verified), `repo.save()` on an interface (inferred), `ResponseEntity.badRequest().build()` external; petclinic `Owner.getPet(1)`/`getPet(2)` overloads kept apart by arity |
+| 6 | Mermaid | All architecture and sequence diagrams for express, flask, petclinic, gin realworld and the fixtures render with Mermaid 11 (labels with `()` are quoted) |
+| 7 | `ct why` on a fixture with `(#42)` commits | commits listed newest first with `pull-request #42`; blame owner reported; shallow-clone note on real clones |
+| 8 | Tours | after editing an anchored line `validate` reports it `stale`; deleting a file makes the tour invalid |
+
+Not yet validated: a learner study (the quiz and progress features make it measurable — see §8), Windows/macOS,
+very large Go/Java monorepos.

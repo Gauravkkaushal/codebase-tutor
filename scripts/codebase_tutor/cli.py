@@ -279,6 +279,148 @@ def cmd_report(a):
     _out(build_report(store, a.repo, lang=a.lang, out_dir=a.out))
 
 
+def _first_run(a):
+    """Lowest-effort start: scan automatically when there is no knowledge base yet."""
+    from .config import data_dir
+    if not (data_dir(a.repo) / "knowledge" / "index.db").exists():
+        from .analyzer import scan
+        scan(a.repo, quiet=True)
+
+
+def cmd_brief(a):
+    from .brief import brief, format_brief
+    _first_run(a)
+    b = brief(_store(a.repo), a.repo)
+    _out(b, format_brief(b), a.text)
+
+
+def cmd_rank(a):
+    from .rank import rank_files
+    rows = rank_files(_store(a.repo), limit=a.limit, include_secondary=a.all)
+    text = "\n".join(f"{r['rank']:>3}. {r['file']}  [{r['importance']}] — {'; '.join(r['signals'])}" for r in rows)
+    _out({"files": rows, "method": "weighted PageRank over imports + resolved calls; examples/docs/tests down-weighted"},
+         text, a.text)
+
+
+def cmd_hotspots(a):
+    from .history import format_hotspots, hotspots
+    res = hotspots(a.repo, _store(a.repo), max_commits=a.commits, limit=a.limit)
+    _out(res, format_hotspots(res), a.text)
+
+
+def cmd_why(a):
+    from .graph import find_symbols
+    from .history import format_why, why
+    target = a.target
+    path, start, end = target, None, None
+    store = _store(a.repo)
+    if (a.repo / target).is_file():
+        path = target
+    elif ":" in target and (a.repo / target.rsplit(":", 1)[0]).is_file():
+        path, rng = target.rsplit(":", 1)
+        start, end = _range(rng)
+    else:
+        found = find_symbols(store, target)
+        if not found:
+            _out({"error": f"'{target}' is not a file, file:lines or known symbol"})
+            sys.exit(3)
+        s = found[0]
+        path, start, end = s["file"], s["start_line"], s["end_line"]
+    res = why(a.repo, path, start, end, limit=a.limit)
+    _out(res, format_why(res), a.text)
+
+
+def cmd_diagram(a):
+    from .diagram import architecture, as_markdown, sequence
+    store = _store(a.repo)
+    if a.kind == "architecture":
+        d = architecture(store, max_modules=a.max, root=a.repo)
+    else:
+        if not a.target:
+            _out({"error": "diagram flow needs a target: a route ('POST /login'), symbol or saved flow id"})
+            sys.exit(2)
+        from .config import data_dir
+        saved = data_dir(a.repo) / "knowledge" / "flows" / f"{a.target}.json"
+        if saved.exists():
+            flow = json.loads(saved.read_text(encoding="utf-8"))
+        else:
+            from .flows import trace
+            flow = trace(store, a.repo, a.target, depth=a.depth, save=False)
+            if flow.get("error"):
+                _out(flow)
+                sys.exit(3)
+        d = sequence(flow)
+    d["markdown"] = as_markdown(d)
+    _out(d, d["markdown"], a.text)
+
+
+def cmd_tour(a):
+    from . import tour as T
+    store = _store(a.repo)
+    if a.action == "validate":
+        if not a.target:
+            _out({"error": "tour validate needs a .tour file"})
+            sys.exit(2)
+        _out(T.validate(a.repo, json.loads(Path(a.target).read_text(encoding="utf-8"))))
+        return
+    if a.action == "onboarding":
+        t = T.onboarding(store, a.repo)
+    else:
+        if not a.target:
+            _out({"error": "tour flow needs a target: a route, symbol or saved flow id"})
+            sys.exit(2)
+        from .config import data_dir
+        saved = data_dir(a.repo) / "knowledge" / "flows" / f"{a.target}.json"
+        if saved.exists():
+            flow = json.loads(saved.read_text(encoding="utf-8"))
+        else:
+            from .flows import trace
+            flow = trace(store, a.repo, a.target, save=True)
+            if flow.get("error"):
+                _out(flow)
+                sys.exit(3)
+        t = T.from_flow(flow, a.repo)
+    noted = 0
+    if a.notes:
+        noted = T.apply_notes(t, json.loads(Path(a.notes).read_text(encoding="utf-8")))
+    path = T.save(a.repo, t, a.out)
+    v = T.validate(a.repo, t)
+    _out({"saved_to": path, "title": t["title"], "steps": len(t["steps"]), "steps_with_notes": noted, "validation": v,
+          "open_with": "VS Code / Cursor: install the 'CodeTour' extension, copy the file into .tours/ (or pass --out "
+                       ".tours/<name>.tour), then run 'CodeTour: Start Tour'. It also appears in `ct report`."},
+         f"Tour '{t['title']}' — {len(t['steps'])} steps → {path}" + ("" if v["ok"] else f"\nProblems: {v['problems']}"), a.text)
+
+
+def cmd_quiz(a):
+    from . import quiz as Q
+    if a.action == "check":
+        if len(a.args) < 3:
+            _out({"error": "usage: ct quiz check <quiz-id> <q-id> <answer>"})
+            sys.exit(2)
+        res = Q.check(a.repo, a.args[0], a.args[1], ",".join(a.args[2:]))
+        text = ("✓ correct" if res.get("correct") else "✗ not quite") + f" — {res.get('explain', res.get('error'))}"
+        _out(res, text, a.text)
+        return
+    _first_run(a)
+    quiz = Q.generate(_store(a.repo), a.repo, n=a.n, topic=a.topic, seed=a.seed)
+    _out(quiz, Q.format_quiz(quiz, reveal=a.reveal), a.text)
+
+
+def cmd_progress(a):
+    from . import quiz as Q
+    if a.action == "record":
+        if len(a.args) < 2:
+            _out({"error": "usage: ct progress record <topic> <explained|studied|correct|wrong> [detail]"})
+            sys.exit(2)
+        _out(Q.record(a.repo, a.args[0], a.args[1], " ".join(a.args[2:])))
+        return
+    res = Q.progress(_store(a.repo), a.repo)
+    text = (f"Core files studied: {res['core_files_studied']}; answers ✓{res['answers']['correct']} ✗{res['answers']['wrong']}\n"
+            f"Mastered: {', '.join(res['mastered_topics']) or '—'}\nWeak: {', '.join(res['weak_topics']) or '—'}\n"
+            f"Due for review: {', '.join(res['due_for_review']) or '—'}\nSuggested next: {res['suggested_next'] or '—'}")
+    _out(res, text, a.text)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ct", description="Codebase Tutor engine (deterministic repository intelligence).")
     p.add_argument("--version", action="version", version=__version__)
@@ -369,6 +511,44 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("report", cmd_report, "generate report.md + interactive index.html")
     sp.add_argument("--lang", default=None, help="en | hi | hinglish (default from config)")
     sp.add_argument("--out", default=None)
+    sp = add("brief", cmd_brief, "the whole project on one screen: purpose, how to run, layers, read-first files, features")
+    sp.add_argument("--text", action="store_true")
+    sp = add("rank", cmd_rank, "most important files (PageRank over imports + calls) with the reasons")
+    sp.add_argument("--limit", type=int, default=20)
+    sp.add_argument("--all", action="store_true", help="include examples/docs/tests")
+    sp.add_argument("--text", action="store_true")
+    sp = add("hotspots", cmd_hotspots, "files that change most (git history × size), owners")
+    sp.add_argument("--commits", type=int, default=1000)
+    sp.add_argument("--limit", type=int, default=20)
+    sp.add_argument("--text", action="store_true")
+    sp = add("why", cmd_why, "history behind a file, file:START-END or symbol (commits, messages, PRs, line owners)")
+    sp.add_argument("target")
+    sp.add_argument("--limit", type=int, default=12)
+    sp.add_argument("--text", action="store_true")
+    sp = add("diagram", cmd_diagram, "Mermaid diagram: architecture | flow <route|symbol|flow-id>")
+    sp.add_argument("kind", choices=["architecture", "flow"])
+    sp.add_argument("target", nargs="?")
+    sp.add_argument("--max", type=int, default=14, help="max modules (architecture)")
+    sp.add_argument("--depth", type=int, default=4)
+    sp.add_argument("--text", action="store_true", help="print the ```mermaid block")
+    sp = add("tour", cmd_tour, "CodeTour (.tour) guided walkthrough: onboarding | flow <target> | validate <file>")
+    sp.add_argument("action", choices=["onboarding", "flow", "validate"])
+    sp.add_argument("target", nargs="?")
+    sp.add_argument("--notes", help="JSON {step-index or 'file:line': narration markdown}")
+    sp.add_argument("--out", help="also write here, e.g. .tours/onboarding.tour (inside the repo: ask the user first)")
+    sp.add_argument("--text", action="store_true")
+    sp = add("quiz", cmd_quiz, "practice questions with evidence-backed answers | check <quiz> <q> <answer>")
+    sp.add_argument("action", nargs="?", choices=["new", "check"], default="new")
+    sp.add_argument("args", nargs="*")
+    sp.add_argument("--n", type=int, default=6)
+    sp.add_argument("--topic", help="limit to a file/folder/route substring")
+    sp.add_argument("--seed")
+    sp.add_argument("--reveal", action="store_true", help="show answers in --text output")
+    sp.add_argument("--text", action="store_true")
+    sp = add("progress", cmd_progress, "learner progress (spaced repetition) | record <topic> <event>")
+    sp.add_argument("action", nargs="?", choices=["show", "record"], default="show")
+    sp.add_argument("args", nargs="*")
+    sp.add_argument("--text", action="store_true")
     return p
 
 
@@ -411,4 +591,5 @@ def main(argv=None) -> int:
 
 
 REFRESH_CMDS = {"overview", "search", "symbol", "evidence", "callers", "callees", "deps", "routes", "tests-for", "graph",
-                "trace", "context", "tests", "report", "verify", "explain"}
+                "trace", "context", "tests", "report", "verify", "explain", "brief", "rank", "hotspots", "why", "diagram",
+                "tour", "quiz", "progress"}

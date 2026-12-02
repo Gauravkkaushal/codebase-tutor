@@ -30,6 +30,11 @@ CODE_LANGS = {
     "clojure", "groovy", "vue", "svelte", "shell", "powershell", "sql",
 }
 PARSEABLE_LANGS = {"python", "javascript", "typescript", "tsx"}
+try:  # Go / Java need their Tree-sitter grammars; without them those files stay inventory-only
+    from .parsers.go_java import available as _ts_available
+    PARSEABLE_LANGS |= {lg for lg in ("go", "java") if _ts_available(lg)}
+except Exception:  # pragma: no cover
+    pass
 NAME_LANG = {"Dockerfile": "docker", "Makefile": "make", "Jenkinsfile": "groovy", "Procfile": "procfile",
              "Gemfile": "ruby", "Rakefile": "ruby", "Vagrantfile": "ruby"}
 BINARY_EXT = {

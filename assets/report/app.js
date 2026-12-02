@@ -129,8 +129,8 @@
   }
 
   // ------------------------------------------------------------------ chrome
-  const TABS = ['overview', 'architecture', 'dataflow', 'flows', 'code', 'learn', 'contribute', 'changes', 'simulation'];
-  const state = { tab: 'overview', arg: '', flowIdx: 0, step: 0, playing: false, speed: 1, timer: null, archMode: 'modules', archModule: null, simTab: 'l1', learnLevel: 'all', playTo: null };
+  const TABS = ['start', 'overview', 'architecture', 'dataflow', 'flows', 'code', 'learn', 'practice', 'contribute', 'changes', 'simulation'];
+  const state = { tab: 'start', tourIdx: 0, tourStep: 0, quizScore: {}, arg: '', flowIdx: 0, step: 0, playing: false, speed: 1, timer: null, archMode: 'modules', archModule: null, simTab: 'l1', learnLevel: 'all', playTo: null };
   const VZ = window.CTViz || null;
   const SM = D.system_map && D.system_map.nodes && D.system_map.nodes.length ? D.system_map : null;
   let live = [];        // running visualisations, destroyed on every render
@@ -138,6 +138,7 @@
   const SYM_OPTS = { symFile: (id) => (symById.get(id) || [])[4] || null, symName: (id) => (symById.get(id) || [])[2] || null };
   function counts() {
     return {
+      practice: ((D.quiz && D.quiz.questions.length) || 0) + (D.tours || []).length,
       dataflow: SM ? SM.nodes.filter((n) => n.kind === 'storage').length : 0, flows: D.flows.length, learn: D.explanations.filter((e) => e.type !== 'flow-notes').length, contribute: D.contexts.length,
       changes: D.changes ? D.changes.files.length : 0, simulation: D.test_runs.length + D.runtime.length, code: Object.keys(D.sources).length
     };
@@ -154,7 +155,7 @@
     $('#sidenav').innerHTML = TABS.map((k) => `<a href="#/${k}" data-tab="${k}" class="${state.tab === k ? 'active' : ''}">${esc(t('nav_' + k))}${c[k] ? `<span class="count">${c[k]}</span>` : ''}</a>`).join('') +
       `<div class="sep"></div><div class="hint">${esc(t('nav_hint'))}</div>`;
     $('#legend').innerHTML = `<strong>${esc(t('legend_title'))}</strong><p class="small muted">${esc(t('legend_intro'))}</p><dl>` +
-      ['verified-source', 'structurally-inferred', 'test-verified', 'runtime-observed', 'partially-verified', 'not-verified'].map((l) => `<dt>${badge(l)}</dt><dd>${esc(t('v_' + l + '_desc'))}</dd>`).join('') +
+      ['verified-source', 'structurally-inferred', 'test-verified', 'runtime-observed', 'history-observed', 'partially-verified', 'not-verified'].map((l) => `<dt>${badge(l)}</dt><dd>${esc(t('v_' + l + '_desc'))}</dd>`).join('') +
       `</dl><p class="small muted">${esc(t('legend_ids'))}</p><button id="legend-close">${esc(t('close'))}</button>`;
     $('#legend-close').onclick = () => { $('#legend').hidden = true; };
   }
@@ -218,6 +219,100 @@
     if (VZ) VZ.countUp($('.hero'));
     const mm = $('#mini-map');
     if (mm && SM && VZ) live.push(VZ.SystemMap(mm, SM, { t, compact: true, onSelect: () => { location.hash = '#/dataflow'; } }));
+  };
+
+  // ---- start here (one-screen brief)
+  V.start = function () {
+    const b = D.brief;
+    if (!b) return V.overview();
+    const flowIdx = D.flows.findIndex((f) => b.first_flow && (f.target === b.first_flow.target || f.start === b.first_flow.target));
+    let h = `<section class="hero"><div class="hero-grid" aria-hidden="true"></div><div class="hero-glow" aria-hidden="true"></div><div class="hero-in">` +
+      `<div class="eyebrow">${esc(t('start_eyebrow'))}</div><h1>${esc(b.name)}${b.version ? ` <span class="small muted">${esc(b.version)}</span>` : ''}</h1>` +
+      `<p class="sub">${b.description ? esc(b.description) + (b.description_ref && b.description_ref.file ? ' · ' + ref(b.description_ref.file, b.description_ref.line) : '') : ''}</p>` +
+      `<div class="chips hero-chips">${(b.languages || []).concat(b.stack || []).filter((x, i, a) => a.indexOf(x) === i).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div></div></section>`;
+    if (b.readme) h += `<div class="card"><strong>${esc(t('st_what'))}</strong><p>${esc(b.readme.text)}</p><p class="small">${ref(b.readme.file, b.readme.line, b.readme.end_line)}</p></div>`;
+    h += `<div class="grid cols-2">`;
+    // read first
+    h += `<div class="card"><strong>${esc(t('st_read_first'))}</strong><ol class="readfirst">` + (b.read_first || []).map((r) =>
+      `<li>${ref(r.file)} <span class="small muted">— ${esc(r.signals.slice(0, 2).join('; '))}</span>` +
+      ((r.key_symbols || []).length ? `<div class="chips" style="margin-top:4px">${r.key_symbols.slice(0, 4).map((x) => `<a class="chip mono" href="${codeHref(r.file, x.line)}">${esc(x.name)}</a>`).join('')}</div>` : '') + `</li>`).join('') +
+      `</ol><p class="small muted">${esc(t('st_read_first_note'))}</p></div>`;
+    // run
+    const cmds = (b.run.install || []).concat(b.run.commands || []);
+    h += `<div class="card"><strong>${esc(t('st_run'))}</strong><p class="small muted">${esc(t('st_run_note'))}</p>` +
+      (cmds.length ? `<table><tbody>${cmds.map((c) => `<tr><td class="small">${esc(c.step)}</td><td class="mono">${esc(c.command)}</td><td class="small">${c.file ? ref(c.file, c.line) : esc(c.why || '')}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${esc(t('none_found'))}</p>`) +
+      ((b.run.ports || []).length ? `<p class="small"><strong>${esc(t('st_ports'))}:</strong> ${b.run.ports.map((p) => `<code>${p.port}</code> ${ref(p.file, p.line)}`).join(' · ')}</p>` : '') +
+      ((b.run.env_var_names || []).length ? `<p class="small"><strong>${esc(t('st_env'))}:</strong> ${b.run.env_var_names.map((e) => `<code>${esc(e)}</code>`).join(' ')}</p>` : '') + `</div>`;
+    h += `</div>`;
+    if ((b.layers || []).length) h += `<div class="card"><strong>${esc(t('st_layers'))}</strong><div class="layers-chain">` +
+      b.layers.map((l) => `<div class="layer-box"><div class="small muted">${esc(l.layer)}</div>${l.folders.map((f) => `<code>${esc(f)}</code>`).join('<br>')}</div>`).join('<span class="arrow">→</span>') +
+      `</div><p class="small muted">${esc(t('layer_hint_note'))}</p>${SM ? `<a href="#/dataflow">${esc(t('df_open_full'))} →</a>` : ''}</div>`;
+    h += `<div class="grid cols-2">`;
+    if (b.first_flow) {
+      const ff = b.first_flow;
+      h += `<div class="card"><strong>${esc(t('st_first_flow'))}</strong><p><code>${esc(ff.target)}</code> → <code>${esc(ff.handler)}</code> · ${ref(ff.file, ff.line)}</p><p class="small muted">${esc(ff.why)}</p>` +
+        (flowIdx >= 0 ? `<a href="#/flows" data-flow="${flowIdx}">${esc(t('open_player'))} →</a>` : `<p class="small">${esc(t('st_trace_cmd'))} <code>ct trace "${esc(ff.target)}"</code></p>`) + `</div>`;
+    }
+    if ((b.features || []).length) h += `<div class="card"><strong>${esc(t('st_features'))}</strong><table><tbody>${b.features.slice(0, 8).map((f) => `<tr><td class="mono">${esc(f.resource)}</td><td class="small">${esc(f.methods.join(' / '))} ×${f.endpoints}</td><td>${ref(f.file, f.line)}${f.secondary ? ` <span class="badge b-inferred">${esc(t('st_example'))}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    h += `</div><div class="grid cols-2">`;
+    if ((b.glossary || []).length) h += `<div class="card"><strong>${esc(t('st_glossary'))}</strong><div class="chips" style="margin-top:6px">${b.glossary.map((g) => `<a class="chip" href="${codeHref(g.file, g.line)}" title="${esc(g.example)}">${esc(g.term)}</a>`).join('')}</div><p class="small muted">${esc(t('st_glossary_note'))}</p></div>`;
+    const hs = D.hotspots;
+    if (hs && hs.hotspots.length) h += `<div class="card"><strong>${esc(t('st_hotspots'))}</strong> ${badge('history-observed')}<ol class="small">${hs.hotspots.slice(0, 6).map((x) => `<li>${ref(x.file)} — ${x.commits} ${esc(t('commits'))}, ${x.authors} ${esc(t('authors'))}${x.knowledge_risk ? ` <span class="badge b-medium">${esc(t('single_owner'))}</span>` : ''}</li>`).join('')}</ol>${hs.notes.map((n) => `<p class="small muted">${esc(n)}</p>`).join('')}</div>`;
+    h += `</div>`;
+    if ((b.next_questions || []).length) h += `<div class="card"><strong>${esc(t('st_ask_next'))}</strong><ul>${b.next_questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul><p class="small muted">${esc(t('st_ask_note'))}</p></div>`;
+    return h;
+  };
+  V.start.after = function () {
+    if (VZ) VZ.countUp($('.hero'));
+    $$('a[data-flow]').forEach((a) => { a.onclick = () => { state.flowIdx = +a.dataset.flow; state.step = 0; }; });
+  };
+
+  // ---- practice: quiz + guided tours
+  V.practice = function () {
+    let h = `<h1>${esc(t('nav_practice'))}</h1><p class="sub">${esc(t('pr_sub'))}</p>`;
+    const tours = D.tours || [];
+    h += `<h2>${esc(t('pr_tours'))}</h2>`;
+    if (!tours.length) h += empty('pr_no_tours', 'ct tour onboarding');
+    else {
+      const tr = tours[Math.min(state.tourIdx, tours.length - 1)];
+      const steps = tr.steps || []; const i = Math.min(state.tourStep, steps.length - 1); const st = steps[i] || {};
+      h += `<div class="tabs">${tours.map((x, k) => `<button data-tour="${k}" class="${k === state.tourIdx ? 'on' : ''}">${esc(x.title)}</button>`).join('')}</div>`;
+      h += `<div class="grid tour-grid"><div class="card steps tour-steps">${steps.map((x, k) => `<div class="step${k === i ? ' cur' : ''}" data-ts="${k}"><span class="n">${k + 1}</span><span></span><span>${esc(x.title || x.file || x.directory || '')}</span></div>`).join('')}</div>` +
+        `<div class="card"><div class="row"><strong>${esc(t('pr_step'))} ${i + 1}/${steps.length}: ${esc(st.title || '')}</strong><span class="spacer"></span><button id="t-prev"${i <= 0 ? ' disabled' : ''}>← ${esc(t('pr_prev'))}</button><button id="t-next"${i >= steps.length - 1 ? ' disabled' : ''}>${esc(t('pr_next'))} →</button></div>` +
+        md(st.description || '') +
+        (st.file ? `<p class="small">${ref(st.file, st.line)}</p>` + codeBlock(st.file, Math.max(1, (st.line || 1) - 3), (st.line || 1) + 12, { highlight: st.line ? [st.line] : [], cur: st.line }) : st.directory ? `<p class="small"><code>${esc(st.directory)}/</code></p>` : '') +
+        `</div></div>`;
+    }
+    const qz = D.quiz;
+    h += `<h2>${esc(t('pr_quiz'))}</h2>`;
+    if (!qz || !qz.questions.length) return h + empty('pr_no_quiz', 'ct quiz');
+    const done = Object.keys(state.quizScore).length; const right = Object.values(state.quizScore).filter(Boolean).length;
+    h += `<p class="small" id="quiz-score">${esc(t('pr_score', { right: right, done: done, total: qz.questions.length }))}</p>`;
+    qz.questions.forEach((q) => {
+      const isOrder = Array.isArray(q.answer);
+      h += `<div class="checkpoint quiz" data-q="${esc(q.id)}" data-correct="${isOrder ? '' : q.answer}"><div class="row"><strong>${esc(q.id)}.</strong> <span class="kind">${esc(t('qt_' + q.type))}</span> ${badge(q.verification)}</div>${md(q.prompt)}` +
+        (isOrder ? `<ol class="small">${q.choices.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ol><button class="reveal">${esc(t('pr_show_order'))}</button>`
+          : q.choices.map((c, k) => `<button class="choice" data-k="${k}">${esc(c)}</button>`).join('')) +
+        `<div class="answer">${isOrder ? `<p>${q.answer.map((k) => `<code>${esc(q.choices[k])}</code>`).join(' → ')}</p>` : ''}${md(q.explain)}${(q.evidence || []).slice(0, 2).map((ev) => evidenceBlock(ev)).join('')}</div></div>`;
+    });
+    h += `<p class="small muted">${esc(t('pr_quiz_note'))}</p>`;
+    return h;
+  };
+  V.practice.after = function () {
+    $$('button[data-tour]').forEach((b) => { b.onclick = () => { state.tourIdx = +b.dataset.tour; state.tourStep = 0; render(); }; });
+    $$('[data-ts]').forEach((d) => { d.onclick = () => { state.tourStep = +d.dataset.ts; render(); }; });
+    const pv = $('#t-prev'); const nx = $('#t-next');
+    if (pv) pv.onclick = () => { state.tourStep = Math.max(0, state.tourStep - 1); render(); };
+    if (nx) nx.onclick = () => { state.tourStep += 1; render(); };
+    $$('.quiz .reveal').forEach((b) => { b.onclick = () => b.closest('.checkpoint').classList.toggle('open'); });
+    $$('.quiz .choice').forEach((b) => { b.onclick = () => {
+      const cp = b.closest('.checkpoint'); if (cp.classList.contains('open')) return;
+      const ok = String(b.dataset.k) === cp.dataset.correct;
+      b.classList.add(ok ? 'right' : 'wrong');
+      if (!ok) { const r = cp.querySelector(`.choice[data-k="${cp.dataset.correct}"]`); if (r) r.classList.add('right'); }
+      state.quizScore[cp.dataset.q] = ok; cp.classList.add('open');
+      const sc = $('#quiz-score'); if (sc) sc.textContent = t('pr_score', { right: Object.values(state.quizScore).filter(Boolean).length, done: Object.keys(state.quizScore).length, total: D.quiz.questions.length });
+    }; });
   };
 
   // ---- data flow / system map
@@ -667,7 +762,7 @@
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
     const [tab, ...rest] = h.split('/');
-    state.tab = TABS.includes(tab) ? tab : 'overview';
+    state.tab = TABS.includes(tab) ? tab : (D.brief ? 'start' : 'overview');
     state.arg = rest.join('/');
     render();
   }

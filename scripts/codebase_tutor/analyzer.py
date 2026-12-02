@@ -27,7 +27,9 @@ def parser_fingerprint() -> str:
     for f in sorted((Path(__file__).parent / "parsers").glob("*.py")):  # a `git pull` of the skill changes this too
         h.update(f.read_bytes())
     missing = tree_sitter_missing()
-    return f"{__version__}+{h.hexdigest()[:8]}|regex={','.join(missing) if missing else 'none'}"
+    from .parsers.go_java import available
+    extra = ",".join(lg for lg in ("go", "java") if available(lg))
+    return f"{__version__}+{h.hexdigest()[:8]}|regex={','.join(missing) if missing else 'none'}|ts+={extra or 'none'}"
 
 
 def parser_warnings(store) -> list:

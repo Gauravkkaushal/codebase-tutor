@@ -38,10 +38,31 @@ Offer one after each concept (more for beginners). Types:
 Give the answer with citations after they try. Correct precisely and kindly. Store good checkpoints in the explanation
 JSON (`checkpoints`, optionally with `choices` + `correct` index) so they appear in the report's Learning Center.
 
+## Predict before reveal (PRIMM)
+
+Predict → Run → Investigate → Modify → Make. Before showing the last step of a flow, ask for a prediction ("when
+`!user` is true, what does the client get?"), then confirm with the cited line. For running code, *Run* means an
+approved `ct tests run --yes`; *Investigate* is `ct trace` + `ct evidence`; *Modify* is the contribution workflow.
+
+## Practice and spaced repetition (`ct quiz`, `ct progress`)
+
+Learners rate smooth AI explanations highly even when they learn less (Lacy, 2026: 83% vs 57% quiz scores for
+expert-reviewed vs AI-only tours); developers who keep mastery use AI to *build* comprehension (Anthropic, 2026).
+So test, don't just tell:
+
+- After 2–3 concepts, or when asked: `ct quiz --n 5 [--topic <file|folder|route>]`. Ask one question at a time,
+  never show the answer first, grade with `ct quiz check`, explain the cited lines on a miss.
+- Question kinds: *predict* (guard → outcome), *where* (which file registers a route), *handler*, *caller*,
+  *order* (put the real call sequence in order — a Parsons-style task).
+- `ct progress` keeps Leitner boxes per file/flow (review after 0/1/3/7/21 days). Start returning sessions with
+  what is due or weak. Record explanations you gave with `ct progress record <file> explained`.
+
 ## Learning path
 
-`ct overview` → `learning_path` gives a deterministic starting order (README → entry points → hubs → one route trace →
-one test file). Adapt it to the user's goal; a task-driven path beats a generic tour.
+`ct brief` → `read_first` is the default order: entry point → the front door (files that declare routes) → what
+they use, callers before callees; libraries start at their public API. Each file carries the reasons it matters
+(`ct rank` for the full list). `ct tour onboarding` turns the same path into a CodeTour walkthrough. Adapt it to
+the user's goal; a task-driven path beats a generic tour.
 
 ## Multilingual teaching
 

@@ -1,7 +1,10 @@
-# Optional but recommended: precise JavaScript/TypeScript parsing. Python analysis uses only the stdlib.
+# Optional but recommended: precise JavaScript/TypeScript parsing, and Go / Java support (without these two wheels
+# Go and Java files stay inventory-only). Python analysis uses only the stdlib.
 tree-sitter>=0.23
 tree-sitter-javascript>=0.23
 tree-sitter-typescript>=0.23
+tree-sitter-go>=0.23
+tree-sitter-java>=0.23
 # Development only
 # pytest>=8
 # pyyaml>=6          (tests/test_install.py)

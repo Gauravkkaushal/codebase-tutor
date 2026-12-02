@@ -182,6 +182,11 @@ class Resolver:
     def resolve_module(self, from_file: str, lang: str, spec: str):
         if lang == "python":
             return self.resolve_py(from_file, spec)
+        if lang in ("go", "java"):
+            if not hasattr(self, "static"):
+                from .resolve_static import StaticResolver
+                self.static = StaticResolver(self.root, self.paths)
+            return self.static.resolve_go(spec) if lang == "go" else self.static.resolve_java(spec)
         return self.resolve_js(from_file, spec)
 
 
@@ -263,6 +268,8 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
     call_updates = []
     for c in db.execute("SELECT id, file, caller, expr, name, receiver FROM calls"):
         f, caller, name, recv, expr = c["file"], c["caller"], c["name"], c["receiver"], c["expr"]
+        if langs.get(f) in ("go", "java"):
+            continue  # typed back-ends: resolve_static below
         table = syms_by_file_qual.get(f, {})
         rid, how, ext = None, "unresolved", None
         if expr.startswith("new "):
@@ -332,6 +339,14 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
                 how = "builtin"
         stats[how] += 1
         call_updates.append((rid, how, ext, c["id"]))
+    if any(lg in ("go", "java") for lg in langs.values()):
+        from .resolve_static import StaticResolver, resolve_calls
+        if not hasattr(res, "static"):
+            res.static = StaticResolver(res.root, res.paths)
+        more, st = resolve_calls(db, langs, syms_by_file_qual, sym_info, res.static)
+        call_updates += more
+        for k, v in st.items():
+            stats[k] += v
     db.executemany("UPDATE calls SET resolved_id=?, resolution=?, external=? WHERE id=?", call_updates)
 
     # 5. routes: handler ids, mounts, full paths
@@ -344,6 +359,17 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
         ids, mount_target = [], None
         for h in json.loads(r["handlers"] or "[]"):
             hid = table.get(h)
+            if hid is None and langs.get(f) == "go":
+                from .resolve_static import go_handler
+                if "go_imports" not in locals():
+                    go_imports = defaultdict(dict)
+                    for ir in db.execute("SELECT file, names, resolved, external, module FROM imports"):
+                        if langs.get(ir["file"]) == "go":
+                            for _imp, loc in json.loads(ir["names"] or "[]"):
+                                go_imports[ir["file"]][loc] = (ir["resolved"], bool(ir["external"]), ir["module"])
+                hid = go_handler(f, h, syms_by_file_qual, langs, go_imports)
+                ids.append(hid)
+                continue
             req = re.match(r"""require\(\s*['"]([^'"]+)['"]\s*\)""", h)
             if hid is None and req:
                 tfile, _ = res.resolve_module(f, langs.get(f, ""), req.group(1))
@@ -394,6 +420,8 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
             full = prefix  # Express/Hono/Koa: router.get('/') under app.use('/api/cart') answers GET /api/cart
         full_updates.append((full, r["id"]))
     db.executemany("UPDATE routes SET full_path=? WHERE id=?", full_updates)
+    if any(lg == "go" for lg in langs.values()):
+        _go_mount_prefixes(db, sym_info)
     _file_routes(db, syms_by_file_qual, exports)
 
     # 6. test links (file level)
@@ -419,9 +447,49 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
             if roles.get(tgt) in ("source",) and tgt != t:
                 links.append((t, tgt, "import" if depth == 0 else f"import+{depth}",
                               "verified-source" if depth == 0 else "structurally-inferred"))
+    if any(lg in ("go", "java") for lg in langs.values()):
+        from .resolve_static import test_links as static_links
+        have = {(a, b) for a, b, _, _ in links}
+        links += [x for x in static_links(db, langs, roles) if (x[0], x[1]) not in have]
     db.executemany("INSERT INTO test_links(test_file,target_file,via,confidence) VALUES(?,?,?,?)", links)
     store.commit()
     return dict(stats)
+
+
+def _go_mount_prefixes(db, sym_info):
+    """Go register functions: `users.Register(v1.Group("/users"))` → routes on Register's router param get /api/users."""
+    mounts = db.execute("SELECT r.id, r.path, r.router, r.handler_ids, r.file FROM routes r JOIN files f ON f.path=r.file "
+                        "WHERE f.lang='go' AND r.method='USE' AND r.kind IN ('mount','middleware') "
+                        "ORDER BY f.role='test', r.file, r.line").fetchall()
+    if not mounts:
+        return
+    prefix = {}  # (file, qual) -> own prefix ; parent -> enclosing function of the mount call
+    parent = {}
+    for m in mounts:
+        hid = next((i for i in json.loads(m["handler_ids"] or "[]") if i), None)
+        if hid is None or hid not in sym_info:
+            continue
+        key = (sym_info[hid][0], sym_info[hid][1])
+        prefix.setdefault(key, m["path"].rstrip("/") if m["path"] != "/" else "")
+        if (m["router"] or "").startswith("fn:"):
+            parent[key] = (m["file"], m["router"].split(":")[1])
+
+    def full(key, depth=0):
+        p = prefix.get(key, "")
+        if key in parent and depth < 5:
+            p = full(parent[key], depth + 1) + p
+        return p
+
+    ups = []
+    for r in db.execute("SELECT r.id, r.file, r.path, r.router FROM routes r JOIN files f ON f.path=r.file "
+                        "WHERE f.lang='go' AND r.kind='route' AND r.router LIKE 'fn:%'"):
+        key = (r["file"], r["router"].split(":")[1])
+        pre = full(key)
+        path = r["path"] if r["path"].startswith("/") else "/" + r["path"]
+        if pre:
+            ups.append((pre if path == "/" else pre + path, r["id"]))
+    db.executemany("UPDATE routes SET full_path=? WHERE id=?", ups)
+    db.executemany("UPDATE routes SET kind='mount' WHERE id=?", [(m["id"],) for m in mounts])
 
 
 NEXT_PAGES = re.compile(r"(?:^|/)pages/api/(.+)\.(?:js|jsx|ts|tsx)$")

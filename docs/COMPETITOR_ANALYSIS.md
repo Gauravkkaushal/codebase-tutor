@@ -1,6 +1,6 @@
 # Competitor Analysis — Codebase Tutor
 
-Research date: 2026-11-20. Sources are linked inline; claims about third-party tools reflect their public
+Research date: 2026-11-20, updated 2026-12-02 (§5). Sources are linked inline; claims about third-party tools reflect their public
 documentation and reviews on that date and may change. Benchmarks quoted by vendors were **not** reproduced.
 
 ## 1. Summary
@@ -97,6 +97,11 @@ rather than competing on it.
 | Change impact | `/understand-diff` | no | git diff context | impact tool | refs | **symbol diff + behaviour signals + callers/routes/tests** |
 | Standalone HTML report | dashboard (Node) | web | no | no | web | **single folder, opens from file://** |
 | Hindi / Hinglish | no | no | no | no | no | **yes (UI + templated text; agent-authored content per language)** |
+| One-screen brief + read-first order (v0.4) | onboarding guide (LLM) | wiki home | no | no | no | **yes (deterministic, cited, PageRank + top-down)** |
+| "Why" from git history (v0.4) | no | no | no | no | blame | **yes (`git log -L`, PR links, owners)** |
+| Fact-checked quizzes + spaced repetition (v0.4) | no | no | no | no | no | **yes** |
+| Editor tours (v0.4) | tours in dashboard | no | no | no | no | **CodeTour files + report player, anchors validated** |
+| Go / Java (v0.4) | via LLM + Tree-sitter | yes | yes | yes | precise (SCIP) | **Tree-sitter + declared-type resolution** |
 | Licence | MIT | proprietary | Apache-2.0 | MIT | commercial | MIT |
 
 ## 4. What remains hard (honest)
@@ -107,3 +112,28 @@ rather than competing on it.
 - Runtime instrumentation is language-specific; this release ships Python (`sys.setprofile`) and Node (require-hook)
   tracers marked **experimental**.
 - Measuring learning requires real learners; the protocol is in `VALIDATION.md` but no learner study has been run yet.
+
+## 5. Update 2026-12-02 (v0.4 research)
+
+- **Understand-Anything** is now the category leader (70k+ stars by mid-2026; `/understand-chat`, `/understand-diff`,
+  `/understand-onboard`, `/understand-domain` business-flow view, persona-adaptive dashboard, 12 programming concepts
+  explained in context, 17+ agent platforms). Its summaries are LLM-written; its README still states large first-run
+  token cost and no line-level verification. ([GitHub](https://github.com/Egonex-AI/Understand-Anything))
+- **GitNexus** and **code-review-graph**: Tree-sitter → local graph → MCP tools + agent skills + hooks for blast-radius
+  analysis and PR review. Agent back-ends; not learner-facing. ([GitNexus](https://github.com/abhigyanpatwari/gitnexus),
+  [code-review-graph](https://pypi.org/project/code-review-graph/))
+- **Unblocked**: answers "why" from PR history, Slack and docs; expertise maps from git history. SaaS, org-wide.
+  ([site](https://getunblocked.com/use-cases/legacy-code/))
+- **DeepWiki accuracy complaints**: maintainers report users filing bugs based on invented wiki content that goes stale.
+  ([OpenWrt forum](https://forum.openwrt.org/t/important-consideration-deepwiki-ai-generated-docs-may-contain-inaccuracies/249471))
+- **CodeTour-generating skills** (several on skills.sh) write `.tour` files from the model's reading; none validate
+  anchors against an index.
+- **Evidence from research**: Lacy (2026) — expert-curated code tours 83% vs AI-only 57% on comprehension quizzes,
+  with learners rating both similarly ([arXiv 2603.25391](https://arxiv.org/html/2603.25391)); Anthropic (2026) — AI
+  assistance lowered comprehension 17% unless used to build understanding
+  ([research](https://www.anthropic.com/research/AI-assistance-coding-skills)).
+
+**Positioning after v0.4:** the only local, free tool that combines a verified index with *teaching mechanics that
+are measured* (predict-first checkpoints, fact-checked quizzes, spaced repetition), git-history "why", validated tours,
+and Hindi/Hinglish. Biggest remaining gaps vs. Understand-Anything: a business/domain view, an MCP server, and more
+languages. Plan: `docs/ROADMAP_100X.md`.

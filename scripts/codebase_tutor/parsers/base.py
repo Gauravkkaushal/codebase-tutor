@@ -35,6 +35,7 @@ class Call:
     expr: str
     name: str
     receiver: str | None
+    rtype: str | None = None  # declared static type of the receiver, when the parser can read it (Go/Java)
 
 
 @dataclass

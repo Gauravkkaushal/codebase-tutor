@@ -113,12 +113,12 @@ def main() -> int:
     if not a.uninstall:
         print()
         if tree_sitter_available():
-            print("JS/TS parser (tree-sitter): already installed.")
+            print("JS/TS + Go/Java parsers (tree-sitter): already installed.")
         else:
             # Point at an installed copy: when run through npx, SKILL_DIR is a cache folder that may be deleted later.
             req = Path(installed[0]) / "requirements.txt" if installed else SKILL_DIR / "requirements.txt"
             py = "python" if sys.platform == "win32" else "python3"
-            print(f"Once per machine, for precise JS/TS parsing:  {py} -m pip install -r \"{req}\"")
+            print(f"Once per machine, for precise JS/TS parsing and Go/Java support:  {py} -m pip install -r \"{req}\"")
             print("  (if pip says 'externally-managed-environment', add --user --break-system-packages, or use a venv)")
         print("Restart your AI tool, open a project, and type the command shown above.")
     return 1 if failed else 0
@@ -127,7 +127,8 @@ def main() -> int:
 def tree_sitter_available() -> bool:
     import importlib.util
     try:
-        return all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript"))
+        return all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript",
+                                                         "tree_sitter_go", "tree_sitter_java"))
     except (ImportError, ValueError):
         return False
 

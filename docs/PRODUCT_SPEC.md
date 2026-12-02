@@ -48,14 +48,21 @@ Three non-negotiables:
 | Persistence | `.codebase-tutor/` with SQLite index, snapshots (content-addressed blobs), flows, explanations, test runs, traces | **Shipped** |
 | Multilingual | UI + templated text in en/hi/hinglish; explanation content per language; switch without re-index | **Shipped** |
 | Cross-agent | Canonical skill + adapters for Claude Code, Codex, Antigravity | **Shipped** (docs + layout; not tested inside Codex/Antigravity) |
+| First contact (v0.4) | `brief`: project on one screen; `rank`: importance + top-down reading order; `diagram`: Mermaid architecture / sequence | **Shipped** |
+| History (v0.4) | `why` (git log -L, PR/issue links, blame owners), `hotspots` (commits × size, single owners) — `history-observed` | **Shipped** |
+| Practice (v0.4) | `quiz` (predict/where/handler/caller/order, fact-checked), `progress` (Leitner spaced repetition) | **Shipped** |
+| Tours (v0.4) | `tour onboarding|flow|validate` (CodeTour format, hash-checked anchors, agent narration) + report player | **Shipped** |
+| Go / Java (v0.4) | Tree-sitter extractors, typed receiver resolution, Gin/Echo/Chi/Fiber/net/http + Spring/JAX-RS routes | **Shipped** (needs `tree-sitter-go`/`-java`) |
 | Precise refs via SCIP/LSP | Import external precise indexes | **Planned** |
-| Go/Java/Rust/C# symbol extraction | Tree-sitter grammars exist; extractors not written | **Planned** |
+| Rust/C#/Kotlin symbol extraction | Tree-sitter grammars exist; extractors not written | **Planned** |
+| MCP server, domain view | See `docs/ROADMAP_100X.md` | **Planned** |
 | Learner study | Before/after comprehension measurement | **Planned** (protocol written) |
 
 ## 5. Key user flows
 
-1. **First run.** "Explain this repo." → agent runs `ct init` + `ct scan` → reads `ct overview` → explains purpose,
-   stack, structure, entry points with evidence → offers learning path → optionally `ct report`.
+1. **First run.** `/codebase-tutor` → agent runs `ct brief` (auto-scan) + `ct diagram architecture` → replies in ≤ 25
+   lines: what it is, the picture, read-these-first, how to run it, trace-this-first → offers (A) trace, (B) quiz,
+   (C) code tour / report, (D) any question.
 2. **Feature deep dive.** "How does login work?" → `ct search login` → `ct symbol` / `ct trace` → agent explains
    with `ct evidence` excerpts → saves explanation JSON (`ct explain add`) → flow appears in report with playback.
 3. **Contribution.** Issue URL → agent reads issue → `ct context <target>` → coverage table → concepts → plan →
