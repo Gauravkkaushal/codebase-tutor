@@ -8,9 +8,9 @@ from pathlib import Path
 
 from . import __version__
 from .config import data_dir, load_config
+from .dataflow import classify_external, system_map
 from .evidence import EvidenceError, read_lines, redact_line
 from .explain import evidence_status, load_all
-from .dataflow import classify_external, system_map
 from .graph import cycles, file_graph, layer_hint, module_graph, module_of
 from .overview import overview
 from .runtime import list_traces

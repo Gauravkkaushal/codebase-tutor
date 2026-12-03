@@ -1,6 +1,6 @@
 """Opens the generated report in a real Chromium/Chrome (skipped when Playwright or a browser is unavailable)."""
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 import pytest
 

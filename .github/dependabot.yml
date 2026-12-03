@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    # Proposes raising the tree-sitter upper bounds when new versions ship; CI decides if they pass
+    versioning-strategy: increase-if-necessary
+    groups:
+      tree-sitter:
+        patterns: ['tree-sitter*']
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci

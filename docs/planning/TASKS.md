@@ -3,9 +3,9 @@
 Legend: [x] done · [~] MVP / partial · [ ] not started
 
 ## Phase 0 — Research & specification
-- [x] Competitor research (Understand Anything, DeepWiki, RepoPrompt, CodeGraph-class tools, Sourcegraph, explorer skills) → `docs/COMPETITOR_ANALYSIS.md`
+- [x] Competitor research (Understand Anything, DeepWiki, RepoPrompt, CodeGraph-class tools, Sourcegraph, explorer skills) → `docs/planning/COMPETITOR_ANALYSIS.md`
 - [x] Agent skill formats (Agent Skills spec, Claude Code, Codex, Antigravity)
-- [x] `docs/PRODUCT_SPEC.md`, `docs/TECHNICAL_ARCHITECTURE.md`, `docs/IMPLEMENTATION_ROADMAP.md`
+- [x] `docs/planning/PRODUCT_SPEC.md`, `docs/TECHNICAL_ARCHITECTURE.md`, `docs/planning/IMPLEMENTATION_ROADMAP.md`
 
 ## Phase 1 — Repository intelligence MVP
 - [x] Inventory (git-aware), roles, languages, hashing, exclusions, secret handling
@@ -81,7 +81,7 @@ Legend: [x] done · [~] MVP / partial · [ ] not started
       tree-sitter is present, and explains `externally-managed-environment`
 - [x] Test suite runs on Python 3.9–3.13; without tree-sitter, precise-parsing tests are skipped with the reason
 
-## v0.4 — Least effort, most understanding (research: `docs/ROADMAP_100X.md`)
+## v0.4 — Least effort, most understanding (research: `docs/planning/ROADMAP_100X.md`)
 - [x] Market + learning-science research (Understand-Anything, DeepWiki, GitNexus, code-review-graph, Codebase-Memory,
       Unblocked, CodeTour skills, Lacy 2026 tours study, Anthropic 2026 skill-formation RCT, PRIMM, hotspots)
 - [x] `ct brief`: project on one screen (purpose, run commands, ports, env names, layers, read-first, features,

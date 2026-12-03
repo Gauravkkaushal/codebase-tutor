@@ -108,7 +108,7 @@ def file_architecture(store, max_files: int = 14) -> dict:
             lines.append(f'    {_id(f)}["{_txt(posixpath.basename(f), 36)}<br/>importance {r["importance"]}"]')
         lines.append("  end")
     shown = 0
-    for (a, b), w in sorted(edges.items(), key=lambda kv: -kv[1])[:40]:
+    for (a, b), _w in sorted(edges.items(), key=lambda kv: -kv[1])[:40]:
         lines.append(f"  {_id(a)} --> {_id(b)}")
         shown += 1
     return {"kind": "architecture", "view": "files", "mermaid": "\n".join(lines), "files_shown": len(keep), "edges_shown": shown,

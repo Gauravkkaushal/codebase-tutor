@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest>=8,<10
+pyyaml>=6,<7        # tests/test_install.py
+ruff==0.17.6
+# Browser test of the HTML report (tests/test_report_browser.py) also needs:
+#   pip install playwright && python -m playwright install chromium

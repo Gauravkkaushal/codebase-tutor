@@ -343,7 +343,7 @@ def main():
             if dest.exists():
                 shutil.rmtree(dest)
             shutil.copytree(rd, dest)
-            record(9, "Generate an interactive index.html", all(present.values()) and not leak and not any("cdn" in l for l in (rd / "index.html").read_text().splitlines() if "<script" in l),
+            record(9, "Generate an interactive index.html", all(present.values()) and not leak and not any("cdn" in l for l in (rd / "index.html").read_text(encoding="utf-8").splitlines() if "<script" in l),
                    {"files": present, "offline_no_cdn": True, "fake_secret_leaked": leak, "languages": data["meta"]["languages"],
                     "copied_to": str(dest)},
                    "Double-click report/index.html (copied next to this file). It must open offline from file:// with no server.")

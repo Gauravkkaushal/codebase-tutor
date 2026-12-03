@@ -136,4 +136,4 @@ rather than competing on it.
 **Positioning after v0.4:** the only local, free tool that combines a verified index with *teaching mechanics that
 are measured* (predict-first checkpoints, fact-checked quizzes, spaced repetition), git-history "why", validated tours,
 and Hindi/Hinglish. Biggest remaining gaps vs. Understand-Anything: a business/domain view, an MCP server, and more
-languages. Plan: `docs/ROADMAP_100X.md`.
+languages. Plan: `docs/planning/ROADMAP_100X.md`.

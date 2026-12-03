@@ -124,9 +124,10 @@ class AccessIndex:
             routes.append((dict(r), _route_regex(p)))
         if not routes:
             return []
+        marks = ",".join("?" * len(HTTP_LIBS))
         rows = self.store.q("SELECT id, file, line, caller, expr, name, receiver, external FROM calls "
-                            "WHERE (resolution='external' AND external IN (%s)) OR (name='fetch' AND receiver IS NULL)"
-                            % ",".join("?" * len(HTTP_LIBS)), tuple(sorted(HTTP_LIBS)))
+                            f"WHERE (resolution='external' AND external IN ({marks})) OR (name='fetch' AND receiver IS NULL)",
+                            tuple(sorted(HTTP_LIBS)))
         out = []
         for c in rows:
             lines = self.lines(c["file"])

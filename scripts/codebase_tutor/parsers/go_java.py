@@ -77,7 +77,7 @@ def _base_type(txt: str) -> str | None:
     t = txt.strip().lstrip("*&").strip()
     if not t or t.startswith(("[]", "map[", "chan ", "func", "...")):
         return None
-    t = re.split(r"[<\[]", t, 1)[0].strip()
+    t = re.split(r"[<\[]", t, maxsplit=1)[0].strip()
     return t if re.fullmatch(r"[A-Za-z_][\w.]*", t) else None
 
 
@@ -295,7 +295,7 @@ def _go_routes(f: FileFacts, root):
             body_nodes = [node.child_by_field_name("body")]
         groups = {}
 
-        def prefix_of(expr_node):
+        def prefix_of(expr_node, groups=groups):
             """'/api/users' for `v1.Group("/users")` (v1 = /api) or for a known group variable."""
             if expr_node is None:
                 return None

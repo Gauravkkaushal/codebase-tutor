@@ -1,0 +1,28 @@
+name: Bug report
+description: Wrong analysis, a crash, or a broken report
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you ran, what you expected and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: repo
+    attributes:
+      label: Repository to reproduce
+      description: A public repo (and commit) or a minimal snippet. Language and framework help a lot.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "Output of `npx codebase-tutor --version`, Python version, OS, and `pip show tree-sitter`"
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options: [Claude Code, Codex, Antigravity, OpenCode, DeepSeek, Engine directly]

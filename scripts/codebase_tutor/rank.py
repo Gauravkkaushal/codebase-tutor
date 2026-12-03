@@ -63,7 +63,7 @@ def rank_files(store, limit: int = 25, include_secondary: bool = False) -> list:
     pr = pagerank(sorted(roles), edges)
     importers = defaultdict(set)
     callers_in = defaultdict(int)
-    for (a, b), wt in edges.items():
+    for (a, b), _wt in edges.items():
         importers[b].add(a)
     for r in store.q("SELECT s.file AS f, COUNT(*) AS n FROM calls c JOIN symbols s ON s.id=c.resolved_id "
                      "WHERE c.file != s.file GROUP BY s.file"):

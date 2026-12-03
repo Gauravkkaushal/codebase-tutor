@@ -91,7 +91,7 @@ def pick_modules(src, max_modules: int) -> dict:
     for p in src:
         groups[out[p]].append(p)
     count = len(groups)
-    for m, files in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+    for _m, files in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         sub = {module_of(p, 3) for p in files}
         if len(sub) >= 2 and count - 1 + len(sub) <= int(max_modules * 0.75):
             for p in files:

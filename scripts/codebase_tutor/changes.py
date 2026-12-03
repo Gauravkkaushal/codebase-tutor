@@ -273,7 +273,7 @@ def analyze_changes(store, root, since: str = "last", save: bool = True, max_dif
             if key not in routes_affected or routes_affected[key]["distance"] > rt["distance"]:
                 routes_affected[key] = {**rt, "because_of": qual}
     broken_refs = []
-    for path, qual, r in removed_names:
+    for _path, qual, _r in removed_names:
         name = qual.split(".")[-1]
         for c in store.q("SELECT file, line, expr, resolution FROM calls WHERE name=? AND resolution IN ('unresolved','structurally-inferred')", (name,)):
             imports_changed = store.one("SELECT 1 FROM imports WHERE file=? AND resolved=?", (c["file"], path))
@@ -309,7 +309,7 @@ def analyze_changes(store, root, since: str = "last", save: bool = True, max_dif
     if dep_changes:
         risks.append({"level": "medium", "kind": "dependency-change", "detail": f"{len(dep_changes)} manifest(s) changed dependencies", "file": None, "line": None})
     unresolved_same_name = 0
-    for path, qual, _ in all_changed_syms + [(p, q, None) for p, q, _r in removed_names]:
+    for _path, qual, _ in all_changed_syms + [(p, q, None) for p, q, _r in removed_names]:
         unresolved_same_name += store.one("SELECT COUNT(*) FROM calls WHERE name=? AND resolution='unresolved'", (qual.split(".")[-1],))[0]
     modules = sorted({module_of(v["file"]) for v in impacted.values()})
     result = {

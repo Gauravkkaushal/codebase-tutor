@@ -1,6 +1,5 @@
 """Go (Gin) and Java (Spring) support: parsing, typed call resolution, routes, outcomes, test links, run commands."""
 import pytest
-
 from conftest import make_repo
 
 try:

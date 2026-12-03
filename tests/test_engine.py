@@ -69,7 +69,7 @@ def test_evidence_exact_redaction_and_bounds(js_repo, run_ct):
 def test_incremental_scan_reparses_only_changed(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     p = js_repo / "src/services/token.js"
-    p.write_text(p.read_text() + "\nfunction verifyToken(t) {\n  return t;\n}\n")
+    p.write_text(p.read_text(encoding="utf-8") + "\nfunction verifyToken(t) {\n  return t;\n}\n")
     (js_repo / "src/models/user.js").unlink()
     s = run_ct(js_repo, "scan", "--quiet")
     assert s["parsed_now"] == 1
@@ -82,7 +82,7 @@ def test_incremental_scan_reparses_only_changed(js_repo, run_ct):
 def test_auto_refresh_on_query(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     p = js_repo / "src/middleware/auth.js"
-    p.write_text("// header\n" + p.read_text())
+    p.write_text("// header\n" + p.read_text(encoding="utf-8"))
     sym = run_ct(js_repo, "symbol", "requireAuth")
     assert sym["symbol"]["start_line"] == 2
 
@@ -90,9 +90,9 @@ def test_auto_refresh_on_query(js_repo, run_ct):
 def test_change_intelligence(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     p = js_repo / "src/middleware/auth.js"
-    p.write_text(p.read_text().replace("  next();", "  if (req.headers.authorization === 'blocked') {\n    return res.status(403).end();\n  }\n  next();"))
+    p.write_text(p.read_text(encoding="utf-8").replace("  next();", "  if (req.headers.authorization === 'blocked') {\n    return res.status(403).end();\n  }\n  next();"))
     t = js_repo / "src/services/token.js"
-    t.write_text(t.read_text().replace("function signToken(user) {", "function signToken(user, ttl) {"))
+    t.write_text(t.read_text(encoding="utf-8").replace("function signToken(user) {", "function signToken(user, ttl) {"))
     ch = run_ct(js_repo, "changes")
     files = {f["path"]: f for f in ch["files"]}
     mod = files["src/middleware/auth.js"]["symbols"]["symbols_modified"][0]
@@ -110,7 +110,7 @@ def test_change_intelligence(js_repo, run_ct):
 
 def test_change_vs_git_ref(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
-    (js_repo / "src/new.js").write_text("function added() {}\nmodule.exports = { added };\n")
+    (js_repo / "src/new.js").write_text("function added() {}\nmodule.exports = { added };\n", encoding="utf-8")
     ch = run_ct(js_repo, "changes", "--since", "git:HEAD")
     assert ch["baseline"]["kind"] == "git-ref"
     assert [f["path"] for f in ch["files"] if f["status"] == "added"] == ["src/new.js"]
@@ -130,20 +130,20 @@ def test_explanations_reject_invented_evidence_and_detect_staleness(js_repo, run
     run_ct(js_repo, "scan", "--quiet")
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"id": "x", "title": {"en": "X"}, "claims": [{"text": {"en": "c"},
-                               "evidence": [{"file": "src/nope.js", "lines": "1-2"}]}]}))
+                               "evidence": [{"file": "src/nope.js", "lines": "1-2"}]}]}), encoding="utf-8")
     r = run_ct(js_repo, "explain", "add", str(bad))
     assert r["ok"] is False and "file not found" in r["errors"][0]
     good = tmp_path / "good.json"
     good.write_text(json.dumps({"id": "login", "title": {"en": "Login", "hi": "लॉगिन"}, "level": "beginner",
                                 "sections": [{"body": {"en": "compare"}, "status": "verified-source",
-                                              "evidence": [{"file": "src/controllers/auth.controller.js", "lines": "14-17", "highlight": "14"}]}]}))
+                                              "evidence": [{"file": "src/controllers/auth.controller.js", "lines": "14-17", "highlight": "14"}]}]}), encoding="utf-8")
     r = run_ct(js_repo, "explain", "add", str(good))
     assert r["ok"] and r["languages"] == ["en", "hi"]
     p = js_repo / "src/controllers/auth.controller.js"
-    p.write_text("// moved down\n" + p.read_text())
+    p.write_text("// moved down\n" + p.read_text(encoding="utf-8"))
     v = run_ct(js_repo, "verify")
     assert v["explanations"][0]["evidence"] == {"moved": 1}
-    p.write_text(p.read_text().replace("bcrypt.compare(password, user.password)", "bcrypt.compare(password, user.hash)"))
+    p.write_text(p.read_text(encoding="utf-8").replace("bcrypt.compare(password, user.password)", "bcrypt.compare(password, user.hash)"))
     v = run_ct(js_repo, "verify")
     assert v["explanations"][0]["evidence"] == {"stale": 1}
 
@@ -151,7 +151,7 @@ def test_explanations_reject_invented_evidence_and_detect_staleness(js_repo, run
 def test_citation_checker(js_repo, run_ct, tmp_path):
     run_ct(js_repo, "scan", "--quiet")
     md = tmp_path / "a.md"
-    md.write_text("See `src/app.js:6` and `src/app.js:99` and `src/ghost.js:1`.")
+    md.write_text("See `src/app.js:6` and `src/app.js:99` and `src/ghost.js:1`.", encoding="utf-8")
     v = run_ct(js_repo, "verify", "--file", str(md))
     st = {c["citation"]: c["status"] for c in v["citations"]}
     assert st == {"src/app.js:6": "ok", "src/app.js:99": "out-of-range", "src/ghost.js:1": "missing"}
@@ -168,7 +168,7 @@ def test_tests_require_approval_and_report_real_results(py_repo, run_ct):
     res = run_ct(py_repo, "tests", "run", "--yes", "--", sys.executable, "-m", "pytest", "-q", "tests/test_auth.py")
     assert res["status"] == "passed" and res["counts"] == {"passed": 3, "failed": 0, "skipped": 0}
     p = py_repo / "app/services/auth.py"
-    p.write_text(p.read_text().replace("return password == stored", "return password != stored"))
+    p.write_text(p.read_text(encoding="utf-8").replace("return password == stored", "return password != stored"))
     res = run_ct(py_repo, "tests", "run", "--yes", "--", sys.executable, "-m", "pytest", "-q", "tests/test_auth.py")
     assert res["status"] == "failed" and res["counts"]["failed"] == 1
     assert "test_check_password" in res["failed_tests"][0]["name"]
@@ -201,14 +201,14 @@ def test_report_generation(js_repo, run_ct):
     run_ct(js_repo, "trace", "POST /api/auth/login")
     for lang in ("en", "hi", "hinglish"):
         r = run_ct(js_repo, "report", "--lang", lang)
-        md = Path(r["report_md"]).read_text()
+        md = Path(r["report_md"]).read_text(encoding="utf-8")
         assert "src/controllers/auth.controller.js" in md
     out = Path(r["report_dir"])
     for name in ("index.html", "app.js", "styles.css", "data.js", "vendor/cytoscape.min.js"):
         assert (out / name).exists()
-    data = json.loads((out / "data.js").read_text()[len("window.CT_DATA="):].rstrip().rstrip(";"))
+    data = json.loads((out / "data.js").read_text(encoding="utf-8")[len("window.CT_DATA="):].rstrip().rstrip(";"))
     assert set(data["i18n"]) >= {"en", "hi", "hinglish"}
-    assert "super-secret-value" not in (out / "data.js").read_text()
+    assert "super-secret-value" not in (out / "data.js").read_text(encoding="utf-8")
     assert ".env" not in data["sources"]
     assert data["flows"][0]["steps"]
     v = run_ct(js_repo, "verify", "--file", str(Path(r["report_md"])))
@@ -226,8 +226,8 @@ def test_system_map_layers_storages_and_evidence(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     import sys
     sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1] / "scripts"))
-    from codebase_tutor.store import Store
     from codebase_tutor.dataflow import system_map
+    from codebase_tutor.store import Store
     st = Store(js_repo / ".codebase-tutor" / "knowledge" / "index.db")
     sm = system_map(st)
     nodes = {n["id"]: n for n in sm["nodes"]}
@@ -246,8 +246,8 @@ def test_system_map_layers_storages_and_evidence(js_repo, run_ct):
 
 def test_mern_frontend_calls_routes_and_models_hit_database(mern_repo, run_ct):
     run_ct(mern_repo, "scan", "--quiet")
-    from codebase_tutor.store import Store
     from codebase_tutor.dataflow import system_map
+    from codebase_tutor.store import Store
     st = Store(mern_repo / ".codebase-tutor" / "knowledge" / "index.db")
     # router.get('/') under app.use('/api/notes') answers GET /api/notes (no trailing slash)
     paths = {(r["method"], r["full_path"]) for r in st.q("SELECT method, full_path FROM routes WHERE kind='route'")}
@@ -283,12 +283,13 @@ def test_http_call_method_scoped_and_same_line_storage_preserved(mern_repo, run_
         '  fetch(/* 1) keep */ "/api/notes/add", { method: "POST" });\n'
         '  fetch("/api/notes/add", { headers: { "X-Pattern": /\\)/.source }, method: "POST" });\n'
         '  axios.post("http://localhost:5000/api/notes/add", fs.readFileSync("note.json"));\n'
-        "}\n"
+        "}\n",
+        encoding="utf-8",
     )
     run_ct(mern_repo, "scan", "--quiet")
-    from codebase_tutor.store import Store
     from codebase_tutor.access import AccessIndex, _call_slice
     from codebase_tutor.dataflow import system_map
+    from codebase_tutor.store import Store
     st = Store(mern_repo / ".codebase-tutor" / "knowledge" / "index.db")
     calls = [c for c in AccessIndex(st, mern_repo).http_calls() if c["file"] == "client/src/pages/Extra.jsx"]
     by_line = {c["line"]: c["method"] for c in calls}
@@ -302,7 +303,8 @@ def test_same_line_catch_ordered_before_handler_call_and_return(js_repo, run_ct)
     (js_repo / "src/services/recover.js").write_text(
         "function fallback(e) { return e; }\n"
         "function risky() { try { return 1; } catch (err) { return fallback(err); } }\n"
-        "module.exports = { risky };\n"
+        "module.exports = { risky };\n",
+        encoding="utf-8",
     )
     run_ct(js_repo, "scan", "--quiet")
     flow = run_ct(js_repo, "trace", "risky")
