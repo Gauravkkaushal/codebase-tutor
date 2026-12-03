@@ -51,7 +51,7 @@ def test_diagrams_are_mermaid_and_follow_the_trace(js_repo, mern_repo, run_ct):
 def test_history_hotspots_and_why(js_repo, run_ct):
     f = js_repo / "src" / "controllers" / "auth.controller.js"
     for i in range(3):
-        f.write_text(f.read_text() + f"\n// change {i}\n")
+        f.write_text(f.read_text(encoding="utf-8") + f"\n// change {i}\n")
         _git(js_repo, "commit", "-qam", f"Tighten login checks {i} (#4{i})")
     run_ct(js_repo, "scan", "--quiet")
     h = run_ct(js_repo, "hotspots")
@@ -79,21 +79,21 @@ def test_tours_validate_anchors_and_detect_staleness(js_repo, run_ct, tmp_path):
     run_ct(js_repo, "scan", "--quiet")
     res = run_ct(js_repo, "tour", "onboarding")
     assert res["validation"]["ok"] and res["steps"] >= 5
-    tour = json.loads(open(res["saved_to"]).read())
+    tour = json.loads(open(res["saved_to"], encoding="utf-8").read())
     assert tour["$schema"] == "https://aka.ms/codetour-schema" and tour["isPrimary"]
     assert all(st.get("file") or st.get("directory") for st in tour["steps"])
     notes = tmp_path / "notes.json"
-    notes.write_text(json.dumps({"3": "Here the app is assembled."}))
+    notes.write_text(json.dumps({"3": "Here the app is assembled."}), encoding="utf-8")
     flow = run_ct(js_repo, "tour", "flow", "POST /api/auth/login", "--notes", str(notes),
                   "--out", ".tours/login.tour")
     assert flow["steps_with_notes"] == 1 and (js_repo / ".tours" / "login.tour").exists()
-    t = json.loads((js_repo / ".tours" / "login.tour").read_text())
+    t = json.loads((js_repo / ".tours" / "login.tour").read_text(encoding="utf-8"))
     assert t["steps"][2]["description"].startswith("Here the app is assembled.")
     # edit an anchored line → stale; delete a file → problem
     ctl = js_repo / "src" / "controllers" / "auth.controller.js"
-    lines = ctl.read_text().splitlines()
+    lines = ctl.read_text(encoding="utf-8").splitlines()
     lines[4] = lines[4] + " // edited"
-    ctl.write_text("\n".join(lines) + "\n")
+    ctl.write_text("\n".join(lines) + "\n", encoding="utf-8")
     v = run_ct(js_repo, "tour", "validate", str(js_repo / ".tours" / "login.tour"))
     assert v["ok"] and any(s["file"] == "src/controllers/auth.controller.js" for s in v["stale"])
     (js_repo / "src" / "services" / "token.js").unlink()
@@ -134,12 +134,12 @@ def test_library_reading_order_starts_at_public_api(tmp_path, run_ct):
     repo = tmp_path / "lib"
     (repo / "pkg").mkdir(parents=True)
     (repo / "tests").mkdir()
-    (repo / "pkg" / "__init__.py").write_text("from .core import run\nfrom .util import helper\n")
-    (repo / "pkg" / "core.py").write_text("from .util import helper\n\ndef run(x):\n    return helper(x)\n")
-    (repo / "pkg" / "util.py").write_text("def helper(x):\n    return x * 2\n")
-    (repo / "pkg" / "__main__.py").write_text("from .core import run\nif __name__ == '__main__':\n    run(1)\n")
+    (repo / "pkg" / "__init__.py").write_text("from .core import run\nfrom .util import helper\n", encoding="utf-8")
+    (repo / "pkg" / "core.py").write_text("from .util import helper\n\ndef run(x):\n    return helper(x)\n", encoding="utf-8")
+    (repo / "pkg" / "util.py").write_text("def helper(x):\n    return x * 2\n", encoding="utf-8")
+    (repo / "pkg" / "__main__.py").write_text("from .core import run\nif __name__ == '__main__':\n    run(1)\n", encoding="utf-8")
     for i in range(6):
-        (repo / "tests" / f"test_{i}.py").write_text("from pkg import run\n\ndef test_it():\n    assert run(1) == 2\n")
+        (repo / "tests" / f"test_{i}.py").write_text("from pkg import run\n\ndef test_it():\n    assert run(1) == 2\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     b = run_ct(repo, "brief")
     assert b["read_first"][0]["file"] == "pkg/__init__.py"

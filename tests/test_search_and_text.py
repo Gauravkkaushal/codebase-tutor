@@ -60,7 +60,7 @@ def test_search_single_word_keeps_substring_semantics(js_repo, run_ct):
 
 
 def test_search_underscore_and_percent_are_literal(py_repo, run_ct):
-    (py_repo / "app" / "wild.py").write_text("def aXb():\n    return 1\n\n\ndef a_b():\n    return 2\n")
+    (py_repo / "app" / "wild.py").write_text("def aXb():\n    return 1\n\n\ndef a_b():\n    return 2\n", encoding="utf-8")
     run_ct(py_repo, "scan", "--quiet")
     assert names(run_ct(py_repo, "search", "a_b")) == ["a_b"]         # '_' is not a LIKE wildcard
     assert not run_ct(py_repo, "search", "100%")["symbols"]
@@ -120,9 +120,9 @@ def test_documented_text_commands_match_parser():
 def test_changes_text_shows_routes_and_contracts(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     c = js_repo / "src/controllers/auth.controller.js"
-    c.write_text(c.read_text().replace("Missing credentials", "Email and password required"))
+    c.write_text(c.read_text(encoding="utf-8").replace("Missing credentials", "Email and password required"))
     r = js_repo / "src/routes/auth.routes.js"
-    r.write_text(r.read_text() + "\nrouter.get('/me', requireAuth, login);\n")
+    r.write_text(r.read_text(encoding="utf-8") + "\nrouter.get('/me', requireAuth, login);\n")
     ch = run_ct(js_repo, "changes", "--no-save")
     assert any(x["path"] == "/api/auth/login" and x["because_of"] == "login" for x in ch["impact"]["routes_affected"])
     assert ch["summary"]["routes_affected"] >= 1
@@ -136,11 +136,11 @@ def test_changes_text_shows_routes_and_contracts(js_repo, run_ct):
 def test_changes_text_shows_signature_and_dependency_changes(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     t = js_repo / "src/services/token.js"
-    t.write_text(t.read_text().replace("function signToken(user) {", "function signToken(user, ttl) {"))
+    t.write_text(t.read_text(encoding="utf-8").replace("function signToken(user) {", "function signToken(user, ttl) {"))
     pkg = js_repo / "package.json"
-    data = json.loads(pkg.read_text())
+    data = json.loads(pkg.read_text(encoding="utf-8"))
     data.setdefault("dependencies", {})["zod"] = "^3.0.0"
-    pkg.write_text(json.dumps(data, indent=2))
+    pkg.write_text(json.dumps(data, indent=2), encoding="utf-8")
     txt = run_ct(js_repo, "changes", "--no-save", "--text")
     assert "signature: function signToken(user)  →  function signToken(user, ttl)" in txt
     assert "Dependency changes:" in txt and "+zod@^3.0.0" in txt
@@ -177,7 +177,7 @@ def test_installer_points_pip_hint_at_installed_copy(tmp_path):
 
 def test_search_short_words_and_handler_noise(js_repo, run_ct):
     r = js_repo / "src/routes/auth.routes.js"
-    r.write_text(r.read_text() + "\nrouter.get('/restricted', requireAuth, logout);\nrouter.get('/users/:id', login);\n")
+    r.write_text(r.read_text(encoding="utf-8") + "\nrouter.get('/restricted', requireAuth, logout);\nrouter.get('/users/:id', login);\n")
     run_ct(js_repo, "scan", "--quiet")
     res = run_ct(js_repo, "search", "res json")
     paths = [x["full_path"] for x in res["routes"]]
@@ -188,8 +188,8 @@ def test_search_short_words_and_handler_noise(js_repo, run_ct):
 
 def test_search_ranks_core_code_before_examples_and_tests(py_repo, run_ct):
     (py_repo / "examples").mkdir()
-    (py_repo / "examples" / "login_user_demo.py").write_text("def login_user_demo():\n    return 1\n")
-    (py_repo / "tests" / "test_login_user_more.py").write_text("def test_login_user_twice():\n    assert True\n")
+    (py_repo / "examples" / "login_user_demo.py").write_text("def login_user_demo():\n    return 1\n", encoding="utf-8")
+    (py_repo / "tests" / "test_login_user_more.py").write_text("def test_login_user_twice():\n    assert True\n", encoding="utf-8")
     run_ct(py_repo, "scan", "--quiet")
     res = run_ct(py_repo, "search", "login user")
     order = names(res)

@@ -139,7 +139,7 @@ def test_missing_typescript_grammar_only_is_reported(js_repo, run_ct, monkeypatc
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     from codebase_tutor import analyzer
     from codebase_tutor.parsers import js_parser
-    (js_repo / "src" / "extra.ts").write_text("export function typed(x: number): number {\n  return x;\n}\n")
+    (js_repo / "src" / "extra.ts").write_text("export function typed(x: number): number {\n  return x;\n}\n", encoding="utf-8")
     run_ct(js_repo, "scan", "--quiet")
     monkeypatch.setattr(js_parser, "tree_sitter_missing", lambda: ["typescript", "tsx"])
     from codebase_tutor.store import Store

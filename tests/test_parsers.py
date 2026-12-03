@@ -8,7 +8,7 @@ from codebase_tutor.parsers.js_parser import tree_sitter_available  # noqa: E402
 
 
 def _js(path):
-    return parse_file(path, "javascript", (FIXTURES / "js_app" / path).read_text())
+    return parse_file(path, "javascript", (FIXTURES / "js_app" / path).read_text(encoding="utf-8"))
 
 
 def test_tree_sitter_available():
@@ -53,12 +53,12 @@ def test_js_env_vars_names_only():
 
 
 def test_python_parser():
-    text = (FIXTURES / "py_app" / "app" / "views.py").read_text()
+    text = (FIXTURES / "py_app" / "app" / "views.py").read_text(encoding="utf-8")
     f = parse_file("app/views.py", "python", text)
     assert f.routes[0].path == "/login" and f.routes[0].method == "POST" and f.routes[0].handlers == ["login"]
     login = next(s for s in f.symbols if s.name == "login")
     assert login.start == 8 and login.end == 13  # decorator line included
-    auth = parse_file("app/services/auth.py", "python", (FIXTURES / "py_app/app/services/auth.py").read_text())
+    auth = parse_file("app/services/auth.py", "python", (FIXTURES / "py_app/app/services/auth.py").read_text(encoding="utf-8"))
     assert ["APP_SECRET"] == [e[1] for e in auth.env_vars]
     q = {s.qualname: s for s in auth.symbols}
     assert q["Session.refresh"].kind == "method" and q["Session"].kind == "class"
