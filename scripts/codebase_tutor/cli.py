@@ -20,8 +20,9 @@ def _store(root):
     from .analyzer import open_store
     from .config import data_dir
     if not (data_dir(root) / "knowledge" / "index.db").exists():
-        print(json.dumps({"error": "no knowledge base yet; run `ct scan` first", "repo": str(root)}))
-        sys.exit(2)
+        # lowest effort: the first question also builds the index (deterministic, read-only on the repo)
+        from .analyzer import scan
+        scan(root, quiet=True)
     return open_store(root)
 
 

@@ -100,6 +100,16 @@ Legend: [x] done · [~] MVP / partial · [ ] not started
 - [x] Fixes: root manifest over nested examples; JVM package folders not treated as examples
 - [x] 88 tests (Go/Java, learning features, browser test of the new tabs)
 
+## v0.4.1 — Full test pass (`docs/VALIDATION.md` §11)
+- [x] Fresh-install, npm pack, Python 3.11–3.13, no-tree-sitter, acceptance test, 9-repo matrix, edge cases, Mermaid render check
+- [x] NestJS routes + global prefix + TS constructor-injection call resolution; decorators not counted as calls
+- [x] express-async-handler / memo / forwardRef wrapped functions as symbols
+- [x] Django class-based views and DRF routers expanded per HTTP method; readable Django paths
+- [x] FastAPI include_router prefixes (nested, settings constants); FastAPI/Flask app objects as entry points
+- [x] Reading order: strongest entry first, library heuristic only for libraries, Next.js root layout/page first
+- [x] Honest coverage section for empty/unsupported repos; quiz explains empty result; auto-scan for every command
+- [x] 94 tests
+
 ## Next
 - [ ] MCP server (`ct mcp`) for Cursor / Windsurf / Copilot
 - [ ] Interface → implementations hints (Go method sets, Java `implements`)

@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -56,7 +58,7 @@ def test_skill_md_tells_agent_to_take_task_from_command():
     text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     assert "/codebase-tutor <task>" in text and "$codebase-tutor <task>" in text
     front = text.split("---")[1]
-    import yaml
+    yaml = pytest.importorskip("yaml")
     meta = yaml.safe_load(front)
     assert meta["name"] == "codebase-tutor" and len(meta["description"]) <= 1024
     assert set(meta) <= {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}

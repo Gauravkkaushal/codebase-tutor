@@ -87,6 +87,8 @@ def classify_outcome(kind: str, text: str) -> str:
     if kind == "return" and any(k in t for k in ("abort(", "httpexception", "unauthorized", "forbidden",
                                                    "error(", "not found", "invalid")):
         return "failure"
+    if kind == "return" and t.strip().rstrip(";") in ("return", "return none"):
+        return "neutral"  # bare return: the outcome is whatever was sent/raised just before
     if kind in ("return", "respond"):
         return "success"
     if kind == "catch":

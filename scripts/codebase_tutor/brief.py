@@ -28,6 +28,10 @@ the and or not for id ids name key keys application impl file files path paths u
 components base core common shared src app_ setup context state props event events log logger debug info warn
 try catch then use call apply bind done mixin proto prototype wrap wrapper init internal private public static
 get_ set_ str int bool dict tuple len key val obj tmp temp util misc main_ run_ test_ http https
+constructor all dto entity entities meta migration migrations apiview viewset serializer serializers renderer
+renderers jsonrenderer reducer reducers action actions screen screens provider providers module modules guard
+interceptor pipe decorator schema schemas repository repositories factory middleware layout slice store hook hooks
+response responses content
 """.split())
 
 
@@ -82,6 +86,8 @@ def _install_cmd(det: dict, root: Path) -> list:
         out.append({"step": "install", "command": tool, "why": "pyproject.toml"})
     if (root / "go.mod").exists():
         out.append({"step": "install", "command": "go mod download", "why": "go.mod"})
+    if (root / "Cargo.toml").exists():
+        out.append({"step": "install", "command": "cargo build", "why": "Cargo.toml"})
     if (root / "pom.xml").exists():
         out.append({"step": "install", "command": "./mvnw install -DskipTests" if (root / "mvnw").exists() else "mvn install -DskipTests", "why": "pom.xml"})
     elif (root / "build.gradle").exists() or (root / "build.gradle.kts").exists():
@@ -110,6 +116,9 @@ def _run_cmds(det: dict, root: Path) -> list:
                         "line": (e.get("evidence") or {}).get("line")})
     if (root / "go.mod").exists():
         out.append({"step": "test", "command": "go test ./...", "file": "go.mod", "line": None})
+    if (root / "Cargo.toml").exists():
+        out.append({"step": "start", "command": "cargo run", "file": "Cargo.toml", "line": None})
+        out.append({"step": "test", "command": "cargo test", "file": "Cargo.toml", "line": None})
     if (root / "pom.xml").exists():
         boot = "spring-boot" in (root / "pom.xml").read_text(encoding="utf-8", errors="replace")
         mvn = "./mvnw" if (root / "mvnw").exists() else "mvn"
@@ -315,6 +324,21 @@ def brief(store, root: Path) -> dict:
         "test_files": tests,
         "next_questions": [],
     }
+    parsed = ("python", "javascript", "typescript", "tsx", "go", "java")
+    cov = {"source_files": 0, "analyzed": 0, "partial": [], "not_parsed": {}}
+    for r in store.q("SELECT path, lang, status, error FROM files WHERE role IN ('source','test')"):
+        cov["source_files"] += 1
+        if r["status"] == "analyzed":
+            cov["analyzed"] += 1
+        elif r["status"] == "partial":
+            cov["partial"].append({"file": r["path"], "error": (r["error"] or "")[:120]})
+        elif r["lang"] and r["lang"] not in parsed:
+            cov["not_parsed"][r["lang"]] = cov["not_parsed"].get(r["lang"], 0) + 1
+    cov["partial"] = cov["partial"][:5]
+    data["coverage"] = cov
+    if not cov["analyzed"] and not cov["partial"]:
+        data["next_questions"] = []
+        return data
     q = data["next_questions"]
     if first:
         q.append(f"How does {first['target']} work, step by step?")
@@ -338,8 +362,10 @@ def format_brief(b: dict) -> str:
         out.append(f"README: {r['text']}  ({loc(r['file'], r['line'])})")
     if b["stack"] or b["languages"]:
         out.append("Stack: " + ", ".join(b["languages"] + b["stack"]))
-    out.append("")
-    out.append("## Run it locally (nothing executed yet)")
+    has_run = b["run"]["install"] or b["run"]["commands"] or b["run"]["ports"] or b["run"]["env_var_names"]
+    if has_run:
+        out.append("")
+        out.append("## Run it locally (nothing executed yet)")
     for c in b["run"]["install"] + b["run"]["commands"]:
         extra = f" → {c['runs']}" if c.get("runs") else ""
         ref = f"  ({loc(c.get('file'), c.get('line'))})" if c.get("file") else ""
@@ -379,7 +405,20 @@ def format_brief(b: dict) -> str:
         out.append("## Where the team works most (git history)")
         out.append("  " + ", ".join(f"{h['file']} ({h['commits']} commits)" for h in b["hotspots"]["files"]))
         out += [f"  note: {n}" for n in b["hotspots"]["notes"]]
-    out.append("")
-    out.append("## Ask next")
-    out += [f"  - {q}" for q in b["next_questions"]]
+    cov = b.get("coverage") or {}
+    if cov and (cov["partial"] or cov["not_parsed"] or not cov["analyzed"]):
+        out.append("")
+        out.append("## Coverage (what I could not read)")
+        if not cov["source_files"]:
+            out.append("  No source files found in this folder.")
+        elif not cov["analyzed"] and not cov["partial"]:
+            out.append("  None of the source files is in a language the engine parses (Python, JavaScript/TypeScript, Go, Java).")
+        for lang, n in sorted(cov["not_parsed"].items()):
+            out.append(f"  {lang}: {n} file(s) listed but not parsed — answers about them come from reading, not the index")
+        for p in cov["partial"]:
+            out.append(f"  partial: {p['file']} — {p['error']}")
+    if b["next_questions"]:
+        out.append("")
+        out.append("## Ask next")
+        out += [f"  - {q}" for q in b["next_questions"]]
     return "\n".join(out)

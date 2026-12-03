@@ -6,6 +6,7 @@ they consume the core code, they are not the core code.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 from .graph import _tier
@@ -111,20 +112,42 @@ def reading_order(store, limit: int = 8, entry_files: list | None = None) -> lis
     """
     ranked = rank_files(store, limit=200)
     by_file = {x["file"]: x for x in ranked}
-    entries = [e for e in (entry_files or []) if e in by_file]
+    entries = list(dict.fromkeys(e for e in (entry_files or []) if e in by_file))
     entries += [x["file"] for x in ranked if "entry point" in x["signals"] and x["file"] not in entries]
     # Libraries: the public API surface (the core file most imported by tests/examples, e.g. a package __init__.py or
     # index.js) is the natural first page when it is used far more than any entry point.
-    ext_users = defaultdict(int)
-    for r in store.q("SELECT resolved, COUNT(DISTINCT file) n FROM imports WHERE resolved IS NOT NULL GROUP BY resolved"):
-        if r["resolved"] in by_file:
-            ext_users[r["resolved"]] = r["n"]
-    if ranked:
+    ext_users = defaultdict(int)  # importers that are tests/examples/docs, i.e. *consumers* of a public API
+    roles_all = {r[0]: r[1] for r in store.q("SELECT path, role FROM files")}
+    for r in store.q("SELECT DISTINCT file, resolved FROM imports WHERE resolved IS NOT NULL"):
+        if r["resolved"] in by_file and _tier(r["file"], roles_all.get(r["file"])) > 0:
+            ext_users[r["resolved"]] += 1
+    # Next.js / Remix-style apps: the root layout and the home page are the front door
+    roots = sorted(f for f in by_file if re.search(r"(^|/)(src/)?(app/(\([\w-]+\)/)?(layout|page)|pages/(_app|index))\.(tsx|jsx|ts|js)$", f))
+    roots.sort(key=lambda f: (0 if ("layout" in f or "_app" in f) and "(" not in f else 1 if ("page" in f or "index" in f) else 2,
+                              len(f)))
+    entries = roots[:2] + [e for e in entries if e not in roots]
+    if not entries and ranked:
+        entries = [ranked[0]["file"]]
+    reasons = {r[0]: (r[1] or "") for r in store.q("SELECT path, entry FROM files WHERE entry IS NOT NULL")}
+
+    def strength(f):
+        """The app's real front door first: an app object / server start beats one-off scripts (__main__ guards)."""
+        why = reasons.get(f, "")
+        if re.search(r"application object|starts a server|func main\(\)|static void main|SpringBootApplication", why) or \
+                re.search(r"(^|/)(src/)?(app/(\([\w-]+\)/)?(layout|page)|pages/(_app|index))\.(tsx|jsx|ts|js)$", f):
+            return 0
+        if f in (entry_files or []) or "npm start" in why or '"main"' in why:
+            return 1
+        if re.search(r"manage\.py|wsgi|asgi", why):
+            return 2
+        return 3
+    entries.sort(key=strength)
+    has_routes = store.one("SELECT COUNT(*) FROM routes r JOIN files f ON f.path=r.file WHERE r.kind='route' "
+                           "AND f.role='source'")[0] > 0
+    if ranked and not has_routes:  # apps (with routes) start at their entry, not at their most-tested module
         api = max(by_file, key=lambda f: ext_users[f])
         if ext_users[api] >= 5 and ext_users[api] > 2 * max([ext_users[e] for e in entries] or [0]):
             entries = [api] + [e for e in entries if e != api]
-    if not entries and ranked:
-        entries = [ranked[0]["file"]]
     deps = defaultdict(set)  # imports + resolved calls (Java/Go same-package classes need no import)
     for (a, b), _w in _edges(store, {f: "source" for f in by_file}).items():
         deps[a].add(b)

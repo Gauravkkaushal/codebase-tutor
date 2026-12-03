@@ -145,7 +145,9 @@ def generate(store, root: Path, n: int = 6, topic: str | None = None, seed: str 
     for q in qs:
         q["verification"] = "verified-source" if q["type"] in ("where", "handler", "caller") else "structurally-inferred"
     qid = "quiz-" + hashlib.sha1(json.dumps([q["prompt"] for q in qs]).encode()).hexdigest()[:8]
-    quiz = {"id": qid, "created_at": time.time(), "topic": topic, "questions": qs,
+    note = None if qs else ("Not enough parsed facts to build questions yet: the quiz needs routes, resolved calls or "
+                            "traced flows in Python, JavaScript/TypeScript, Go or Java code.")
+    quiz = {"id": qid, "created_at": time.time(), "topic": topic, "questions": qs, "note": note,
             "how_to_use": "Ask one question at a time; do not reveal `answer`/`explain` until the learner replies. "
                           "Then run `ct quiz check <quiz-id> <q-id> <choice-index or comma list>`."}
     (_ldir(root) / f"{qid}.json").write_text(json.dumps(quiz, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -225,6 +227,8 @@ def progress(store, root: Path) -> dict:
 
 
 def format_quiz(quiz: dict, reveal: bool = False) -> str:
+    if not quiz["questions"]:
+        return quiz.get("note") or "No questions."
     out = [f"Quiz {quiz['id']} — {len(quiz['questions'])} question(s)"]
     for q in quiz["questions"]:
         out.append(f"\n{q['id']} [{q['type']}] {q['prompt']}")

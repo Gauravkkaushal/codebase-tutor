@@ -130,3 +130,46 @@ Spot checks (read against the source):
 
 Not yet validated: a learner study (the quiz and progress features make it measurable — see §8), Windows/macOS,
 very large Go/Java monorepos.
+
+## 11. v0.4.1 — full test pass (2026-12-03)
+
+**Install & unit tests.** Fresh clone of `main` → installer to a clean home (Claude Code, Codex, Antigravity paths) →
+`npm pack` (75 files, all new modules included). `pytest`: **94 passed** on Python 3.13 (with browser test), 92 passed +
+1 skipped on 3.11/3.12 venvs (PyYAML-only test skipped), 35 passed + 59 skipped without tree-sitter. `vermin`: minimum
+Python 3.9. Acceptance test on expressjs/express: 19 passed, 0 failed, 1 skipped (needs approval to run repo code).
+
+**Real-repo matrix** (`brief`, `routes`, `diagram architecture`, `trace` + `diagram flow` of the suggested first
+request, `quiz`, `tour onboarding`, `hotspots`, `why`, `report`, `brief --text` on each):
+
+| Repo | Stack | Routes found | First request traced | All commands | Quiz | Tour |
+|---|---|---:|---|---|---:|---|
+| shadcn-ui/taxonomy | Next.js app router, Prisma | 8 | `POST /api/posts` (21 steps) | ok | 6 | valid |
+| lujakob/nestjs-realworld-example-app | NestJS, TypeORM | 21 | `POST /api/users/login` (23 steps) | ok | 6 | valid |
+| gothinkster/django-realworld-example-app | Django + DRF | 18 | `POST /api/profiles/<username>/follow` | ok | 6 | valid |
+| fastapi/full-stack-fastapi-template | FastAPI + React | 23 | `GET /api/v1/items/` (34 steps) | ok | 6 | valid |
+| bradtraversy/proshop_mern | MERN | 34 | `POST /api/products/:id/reviews` (25 steps) | ok | 6 | valid |
+| expressjs/express | library | 257 (incl. examples/tests) | `POST /login` (example) | ok | 6 | valid |
+| pallets/flask | library | 315 (incl. examples/tests) | `POST /auth/register` (tutorial) | ok | 6 | valid |
+| spring-projects/spring-petclinic | Spring Boot | 17 | `POST /owners/{ownerId}/pets/{petId}/edit` | ok | 6 | valid |
+| gothinkster/golang-gin-realworld-example-app | Gin, GORM | 31 | `PUT /api/articles/:slug` | ok | 6 | valid |
+
+All 18 Mermaid diagrams (architecture + first flow for each repo) render in Mermaid 11. Edge cases — empty folder,
+folder without git, Rust-only repo, files with syntax errors, Hindi file/folder names, CRLF line endings, a 4 MB file,
+`node_modules`, a symlink loop, a `.env` with a fake secret — produced no crash; the secret never reached
+`.codebase-tutor/`. New-user walkthrough (Hinglish answer about `POST /api/orders` in proshop following SKILL.md):
+7/7 citations verified by `ct verify --file`.
+
+**Bugs found and fixed in this pass**
+
+| # | Found on | Bug | Fix |
+|---|---|---|---|
+| 1 | proshop | `const addOrder = asyncHandler(async (req, res) => …)` controllers had no symbols → 21 handlers unresolved | wrapped functions (`asyncHandler`, `memo`, `forwardRef`, …) become symbols; flows now enter them |
+| 2 | nestjs-realworld | 0 routes: NestJS decorators unsupported | `@Controller` + `@Get/@Post/…` routes, `app.setGlobalPrefix`, typed DI calls (`this.articleService.create()` → `ArticleService.create`, verified); decorators no longer counted as request calls |
+| 3 | django-realworld | 11/11 class-based-view handlers unresolved; regex paths unreadable | `X.as_view()` → one route per HTTP method the class implements; DRF `router.register` → list/create/retrieve/update/destroy routes; `^articles/(?P<slug>…)/?$` shown as `/articles/<slug>` |
+| 4 | fastapi template | routes missing `/api/v1`; read-first began at `config.py` | `include_router(…, prefix=…)` mounts composed across files, `settings.API_V1_STR` constant resolved; `FastAPI()`/`Flask()` app objects marked as entry points |
+| 5 | proshop, nestjs, fastapi | "public API first" library heuristic fired on apps (`Message.js`, `user.entity.ts`, `config.py` shown first) | only for projects without routes, and only counting test/example importers; duplicate entries removed; strongest entry (app object / server start) first |
+| 6 | taxonomy | Next.js app started at API route files | root `app/layout.tsx` and home `page.tsx` (route groups supported) come first |
+| 7 | all | bare `return` after `res.status(400)`/`throw` shown as ✓ success | neutral outcome |
+| 8 | empty / Rust repos | brief was blank, quiz returned nothing silently | "Coverage" section says what could not be read and why; quiz explains why it has no questions; `cargo` commands |
+| 9 | first use | `ct routes`/`ct trace` before a scan returned an error | every command builds the index on first use |
+| 10 | all | domain words polluted by framework terms (`dto`, `entity`, `apiview`, `constructor`) | framework vocabulary excluded |

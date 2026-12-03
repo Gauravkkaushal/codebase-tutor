@@ -96,7 +96,7 @@ python scripts/ct.py -C /path/to/repo report --lang hinglish     # -> .codebase-
 | `assets/report/` | HTML/CSS/JS report app + vendored Cytoscape.js (MIT) |
 | `adapters/` | Install/permission notes per agent |
 | `docs/` | Product spec, technical architecture, competitor analysis, roadmap, validation results |
-| `tests/` | 88 automated tests with fixture repos (JS, Python, MERN, Go/Gin, Java/Spring; incl. a real-browser report test) + `acceptance_test.py` (Definition of Done, run against an Express clone) |
+| `tests/` | 94 automated tests with fixture repos (JS, Python, MERN, NestJS, Django/DRF, FastAPI, Next.js, Go/Gin, Java/Spring; incl. a real-browser report test) + `acceptance_test.py` (Definition of Done, run against an Express clone) |
 
 ## Safety model
 
@@ -111,8 +111,9 @@ first. `.env` values are never read; obvious secrets are redacted in excerpts an
 - Static call resolution is heuristic beyond imports, lexical scope and declared types; 27–42% of call sites stay
   unresolved on the real repos we measured (reported per step, never drawn as verified). Calls through interfaces /
   Spring beans are labelled structurally inferred.
-- NestJS decorators, `register_blueprint(url_prefix=…)`, FastAPI `include_router(prefix=…)`, Chi `r.Route(...)`
-  closures and inherited Spring Data methods (`JpaRepository.save`) are not wired yet.
+- Flask `register_blueprint(url_prefix=…)`, Chi `r.Route(...)` closures and inherited Spring Data methods
+  (`JpaRepository.save`) are not wired yet. (NestJS, Django class-based views / DRF routers and FastAPI
+  `include_router` prefixes are, since v0.4.1.)
 - Quizzes and tours are generated from facts; they do not yet adapt to free-text answers, and no learner study has
   been run.
 - Node runtime tracing sees only calls through repo module exports (CommonJS); marked experimental.

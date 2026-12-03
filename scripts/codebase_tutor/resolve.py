@@ -266,7 +266,7 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
     # 4. calls
     stats = defaultdict(int)
     call_updates = []
-    for c in db.execute("SELECT id, file, caller, expr, name, receiver FROM calls"):
+    for c in db.execute("SELECT id, file, caller, expr, name, receiver, rtype FROM calls"):
         f, caller, name, recv, expr = c["file"], c["caller"], c["name"], c["receiver"], c["expr"]
         if langs.get(f) in ("go", "java"):
             continue  # typed back-ends: resolve_static below
@@ -329,6 +329,23 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
                     rid, how = glob[0], "structurally-inferred"
                 elif name not in COMMON_NAMES and len(syms_by_name.get(name, [])) == 1 and recv not in bindings[f]:
                     rid, how = syms_by_name[name][0], "structurally-inferred"
+        if rid is None and how == "unresolved" and c["rtype"] and langs.get(f) not in ("go", "java", "python"):
+            # TS dependency injection: this.articleService.findOne() with constructor(private articleService: ArticleService)
+            tname = c["rtype"]
+            base = None
+            if tname in table:
+                base = table[tname]
+            elif tname in bindings[f]:
+                kind, tfile, imported, module = bindings[f][tname]
+                if tfile:
+                    base = find_export(tfile, imported if kind == "symbol" else "default")
+                else:
+                    ext, how = module, "external"
+            if base is not None:
+                bfile, bqual = sym_info[base][0], sym_info[base][1]
+                rid = syms_by_file_qual.get(bfile, {}).get(f"{bqual}.{name}")
+                if rid:
+                    how = "structurally-inferred" if sym_info[base][2] == "interface" else "verified-source"
         if rid is None and how == "unresolved":
             lang = langs.get(f, "")
             root_name = (recv or name)
@@ -350,7 +367,10 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
     db.executemany("UPDATE calls SET resolved_id=?, resolution=?, external=? WHERE id=?", call_updates)
 
     # 5. routes: handler ids, mounts, full paths
+    db.execute("DELETE FROM routes WHERE framework='django-cbv'")  # derived rows are rebuilt below
     route_rows = db.execute("SELECT id, file, method, path, handlers, router, kind FROM routes").fetchall()
+    cbv = {}  # route id -> [(method, path suffix, symbol id)]
+    py_mounts = {}  # FastAPI: router module -> (mounting file, prefix)
     mounts = defaultdict(list)  # target_file -> [prefix]
     handler_updates = []
     for r in route_rows:
@@ -368,6 +388,14 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
                             for _imp, loc in json.loads(ir["names"] or "[]"):
                                 go_imports[ir["file"]][loc] = (ir["resolved"], bool(ir["external"]), ir["module"])
                 hid = go_handler(f, h, syms_by_file_qual, langs, go_imports)
+                ids.append(hid)
+                continue
+            cbm = re.match(r"^([\w.]+)\.as_view(set)?\(", h) if langs.get(f) == "python" else None
+            if hid is None and cbm:
+                acts = _django_cbv(cbm.group(1), bool(cbm.group(2)), f, table, bindings, find_export, sym_info, syms_by_file_qual)
+                if acts:
+                    cbv[r["id"]] = acts
+                    hid = acts[0][2]
                 ids.append(hid)
                 continue
             req = re.match(r"""require\(\s*['"]([^'"]+)['"]\s*\)""", h)
@@ -402,14 +430,35 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
             else:
                 kind = "middleware"
         elif kind == "mount" and is_py:
-            m = re.match(r"include\(\s*['\"]([\w.]+)['\"]", (json.loads(r["handlers"]) or [""])[0])
+            h0 = (json.loads(r["handlers"]) or [""])[0]
+            m = re.match(r"include\(\s*['\"]([\w.]+)['\"]", h0)
             if m:
                 tfile, _ = res.resolve_py(f, m.group(1))
                 if tfile:
                     mount_target = tfile
                     mounts[tfile].append(r["path"])
+            elif r["method"] == "USE":  # FastAPI include_router(x.router | api_router, prefix=...)
+                head = h0.split(".")[0]
+                b = bindings[f].get(head)
+                tfile = b[1] if b else None
+                if b and b[0] == "symbol" and b[1]:
+                    sid = find_export(b[1], b[2])
+                    tfile = sym_info[sid][0] if sid in sym_info else b[1]
+                if tfile is None and head in table:
+                    tfile = f
+                if tfile and tfile != f:
+                    mount_target = tfile
+                    py_mounts[tfile] = (f, _py_prefix_value(r["path"], res.root, langs))
         handler_updates.append((json.dumps(ids), kind, mount_target, r["id"]))
     db.executemany("UPDATE routes SET handler_ids=?, kind=?, mount_target=? WHERE id=?", handler_updates)
+    for tgt in py_mounts:  # compose nested include_router prefixes: main.py (/api/v1) -> api/main.py -> routes/items.py
+        pre, cur, hops = "", tgt, 0
+        while cur in py_mounts and hops < 6:
+            src, p = py_mounts[cur]
+            pre = (p.rstrip("/") if p != "/" else "") + pre
+            cur, hops = src, hops + 1
+        if pre:
+            mounts[tgt].insert(0, pre)
     full_updates = []
     for r in route_rows:
         prefixes = mounts.get(r["file"], [])
@@ -420,8 +469,24 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
             full = prefix  # Express/Hono/Koa: router.get('/') under app.use('/api/cart') answers GET /api/cart
         full_updates.append((full, r["id"]))
     db.executemany("UPDATE routes SET full_path=? WHERE id=?", full_updates)
+    if cbv:  # Django CBV / DRF ViewSets: one route per HTTP method the class implements
+        for rid_, acts in cbv.items():
+            row = db.execute("SELECT * FROM routes WHERE id=?", (rid_,)).fetchone()
+            base = (row["full_path"] or row["path"]).rstrip("/") or ""
+            for i, (meth, suffix, sid) in enumerate(acts):
+                fp = (base + suffix) or "/"
+                if i == 0:
+                    db.execute("UPDATE routes SET method=?, full_path=?, handler_ids=? WHERE id=?",
+                               (meth, fp, json.dumps([sid]), rid_))
+                else:
+                    db.execute("INSERT INTO routes(file,line,framework,method,path,handlers,router,kind,handler_ids,full_path) "
+                               "VALUES(?,?,?,?,?,?,?,?,?,?)", (row["file"], row["line"], "django-cbv", meth, row["path"] + suffix,
+                                                               row["handlers"], row["router"], "route", json.dumps([sid]), fp))
     if any(lg == "go" for lg in langs.values()):
         _go_mount_prefixes(db, sym_info)
+    gp = db.execute("SELECT path FROM routes WHERE router='global-prefix' LIMIT 1").fetchone()
+    if gp:  # NestJS app.setGlobalPrefix('api')
+        db.execute("UPDATE routes SET full_path=? || path WHERE framework='nestjs' AND kind='route'", (gp["path"],))
     _file_routes(db, syms_by_file_qual, exports)
 
     # 6. test links (file level)
@@ -454,6 +519,66 @@ def resolve_all(root: Path, store, all_paths: set) -> dict:
     db.executemany("INSERT INTO test_links(test_file,target_file,via,confidence) VALUES(?,?,?,?)", links)
     store.commit()
     return dict(stats)
+
+
+_PY_CONST_CACHE: dict = {}
+
+
+def _py_prefix_value(path: str, root, langs) -> str:
+    """'{expr:settings.API_V1_STR}' -> '/api/v1' when a string constant `API_V1_STR = "/api/v1"` (or a typed settings
+    field) exists in the project's Python sources; otherwise the expression is kept visible as '{settings.API_V1_STR}'."""
+    m = re.match(r"^\{expr:(.+)\}$", path or "")
+    if not m:
+        return path
+    name = m.group(1).split(".")[-1]
+    if name not in _PY_CONST_CACHE:
+        rx = re.compile(r"^\s*" + re.escape(name) + r"\s*(?::[^=\n]+)?=\s*[\"']([^\"']*)[\"']", re.M)
+        val = None
+        for f, lg in sorted(langs.items()):
+            if lg != "python":
+                continue
+            try:
+                txt = (Path(root) / f).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            mm = rx.search(txt)
+            if mm:
+                val = mm.group(1)
+                break
+        _PY_CONST_CACHE[name] = val
+    v = _PY_CONST_CACHE[name]
+    return v if v is not None else "{" + m.group(1) + "}"
+
+
+CBV_METHODS = [("get", "GET", ""), ("post", "POST", ""), ("put", "PUT", ""), ("patch", "PATCH", ""), ("delete", "DELETE", "")]
+DRF_VIEW_ACTIONS = [("list", "GET", ""), ("retrieve", "GET", ""), ("create", "POST", ""), ("update", "PUT", ""),
+                    ("partial_update", "PATCH", ""), ("destroy", "DELETE", "")]
+DRF_VIEWSET_ACTIONS = [("list", "GET", ""), ("create", "POST", ""), ("retrieve", "GET", "/<pk>"), ("update", "PUT", "/<pk>"),
+                       ("partial_update", "PATCH", "/<pk>"), ("destroy", "DELETE", "/<pk>")]
+
+
+def _django_cbv(name, viewset, f, table, bindings, find_export, sym_info, syms_by_file_qual):
+    """Class-based view / DRF ViewSet -> [(HTTP method, path suffix, method symbol id)] for methods the class defines."""
+    cid = table.get(name)
+    if cid is None and name in bindings[f]:
+        kind, tfile, imported, _m = bindings[f][name]
+        if tfile:
+            cid = find_export(tfile, imported if kind == "symbol" else "default")
+    elif cid is None and "." in name:
+        head, attr = name.rsplit(".", 1)
+        if head in bindings[f] and bindings[f][head][1]:
+            cid = find_export(bindings[f][head][1], attr)
+    if cid is None or cid not in sym_info:
+        return []
+    cfile, cqual = sym_info[cid][0], sym_info[cid][1]
+    members = syms_by_file_qual.get(cfile, {})
+    acts, seen = [], set()
+    for meth, http, suffix in (DRF_VIEWSET_ACTIONS if viewset else CBV_METHODS + DRF_VIEW_ACTIONS):
+        sid = members.get(f"{cqual}.{meth}")
+        if sid and (http, suffix) not in seen:
+            seen.add((http, suffix))
+            acts.append((http, suffix, sid))
+    return acts or [("ANY", "", cid)]
 
 
 def _go_mount_prefixes(db, sym_info):

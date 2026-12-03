@@ -79,6 +79,7 @@ class _Walker:
         self.export_aliases: set = set()
         self.named_exports: list = []  # [exported, local]
         self.export_marks: set = set()
+        self.class_fields: dict = {}  # class -> {field: declared type} (TS constructor params / typed fields)
 
     # ------------------------------------------------------------ helpers
     def sym(self, name, qual, kind, node, parent=None, exported=False, sig_node=None):
@@ -200,23 +201,84 @@ class _Walker:
 
     v_generator_function_declaration = v_function_declaration
 
+    NEST_METHODS = {"Get": "GET", "Post": "POST", "Put": "PUT", "Patch": "PATCH", "Delete": "DELETE", "All": "ALL",
+                    "Head": "HEAD", "Options": "OPTIONS"}
+
+    @staticmethod
+    def _decorator(d):
+        """('Get', ':slug') from @Get(':slug'); ('Controller', None) from @Controller()."""
+        call = next((c for c in d.named_children if c.type == "call_expression"), None)
+        if call is None:
+            ident = next((c for c in d.named_children if c.type == "identifier"), None)
+            return (_t(ident) if ident is not None else None), None
+        fn = call.child_by_field_name("function")
+        args = call.child_by_field_name("arguments")
+        first = args.named_children[0] if args is not None and args.named_children else None
+        val = _string_value(first)
+        if val is None and first is not None and first.type == "object":  # @Controller({ path: 'x' })
+            for pr in first.named_children:
+                if pr.type == "pair" and _t(pr.child_by_field_name("key")).strip("'\"") == "path":
+                    val = _string_value(pr.child_by_field_name("value"))
+        return (_t(fn).split(".")[-1] if fn is not None else None), val
+
+    def _field_types(self, name, body):
+        fields = {}
+        for m in body.named_children:
+            if m.type == "method_definition" and _t(m.child_by_field_name("name")) == "constructor":
+                params = m.child_by_field_name("parameters")
+                for p in (params.named_children if params is not None else []):
+                    if p.type in ("required_parameter", "optional_parameter") and \
+                            any(c.type == "accessibility_modifier" or _t(c) == "readonly" for c in p.children):
+                        pat, ty = p.child_by_field_name("pattern"), p.child_by_field_name("type")
+                        if pat is not None and ty is not None:
+                            t = re.sub(r"^:\s*", "", _t(ty)).split("<")[0].strip()
+                            if re.fullmatch(r"[A-Za-z_][\w.]*", t):
+                                fields[_t(pat)] = t
+            elif m.type in ("public_field_definition", "field_definition"):
+                nm, ty = m.child_by_field_name("name"), m.child_by_field_name("type")
+                if nm is not None and ty is not None:
+                    t = re.sub(r"^:\s*", "", _t(ty)).split("<")[0].strip()
+                    if re.fullmatch(r"[A-Za-z_][\w.]*", t):
+                        fields[_t(nm)] = t
+        self.class_fields[name] = fields
+
     def v_class_declaration(self, node, ctx, cls):
         name_node = node.child_by_field_name("name")
         name = _t(name_node) or "AnonymousClass"
         self.sym(name, name, "class", node, None)
         body = node.child_by_field_name("body")
+        decos = [c for c in node.named_children if c.type == "decorator"]
+        if node.parent is not None and node.parent.type == "export_statement":
+            decos += [c for c in node.parent.named_children if c.type == "decorator"]
+        prefix = None
+        for d in decos:
+            dn, val = self._decorator(d)
+            if dn == "Controller":
+                prefix = val or ""
         for c in node.named_children:
             if body is None or c.id != body.id:
                 self.walk(c, ctx, cls)
         if body is not None:
+            self._field_types(name, body)
+            pending = []
             for m in body.named_children:
+                if m.type == "decorator":
+                    pending.append(m)
+                    continue
                 if m.type == "method_definition":
                     mname = _t(m.child_by_field_name("name"))
                     q = f"{name}.{mname}"
                     self.sym(mname, q, "method", m, name)
+                    if prefix is not None:  # NestJS: @Controller('articles') + @Get(':slug')
+                        for d in pending:
+                            dn, val = self._decorator(d)
+                            if dn in self.NEST_METHODS:
+                                full = "/" + "/".join(x.strip("/") for x in (prefix, val or "") if x and x.strip("/"))
+                                self.f.routes.append(Route(_line(d), "nestjs", self.NEST_METHODS[dn], full, [q], name, "route"))
                     self._walk_children(m, q, name)
                 else:
                     self.walk(m, name, name)
+                pending = []
         return False
 
     v_abstract_class_declaration = v_class_declaration
@@ -276,6 +338,23 @@ class _Walker:
             self.f.symbols[-1].start = _line(node)
             self._walk_children(value, qual, None)
             return False
+        # const createOrder = asyncHandler(async (req, res) => {...}) / memo(() => ...) / forwardRef(...)
+        if value.type == "call_expression" and (top_level or (ctx or "").startswith("handler:")):
+            args = value.child_by_field_name("arguments")
+            inner = [a for a in (args.named_children if args is not None else []) if a.type in FUNC_TYPES]
+            callee = value.child_by_field_name("function")
+            if len(inner) == 1 and inner[0].id not in self.handler_nodes and callee is not None and \
+                    callee.type in ("identifier", "member_expression"):
+                fn = inner[0]
+                self.sym(name, name, "function", node, None, sig_node=fn)
+                self.f.symbols[-1].start = _line(node)
+                for a in (args.named_children if args is not None else []):
+                    if a.id != fn.id:
+                        self.walk(a, ctx, cls)
+                self.f.calls.append(Call(_line(value), ctx, short(_t(callee), 120), _t(callee).split(".")[-1],
+                                         _t(callee).split(".")[0] if "." in _t(callee) else None))
+                self._walk_children(fn, name, None)
+                return False
         if value.type == "class":
             self.sym(name, name, "class", node, None)
             body = value.child_by_field_name("body")
@@ -468,6 +547,10 @@ class _Walker:
         return False
 
     # ---- calls, env, control
+    def v_decorator(self, node, ctx, cls):
+        """Decorators (@Column(), @Get(':id'), @Injectable()) are framework metadata, not runtime calls of a request."""
+        return False
+
     def v_call_expression(self, node, ctx, cls):
         fn = node.child_by_field_name("function")
         args = node.child_by_field_name("arguments")
@@ -495,8 +578,16 @@ class _Walker:
                     recv = _t(root)[:40] if root.type in ("identifier", "this", "super") else short(_t(fn.child_by_field_name("object")), 40)
                 else:
                     name, recv = expr.split("(")[0].split(".")[-1], None
-                self.f.calls.append(Call(_line(node), ctx, expr, name, recv))
+                call = Call(_line(node), ctx, expr, name, recv)
+                m = re.match(r"^this\.(\w+)\.(\w+)$", expr)
+                if m and cls and m.group(1) in self.class_fields.get(cls, {}):
+                    call.rtype = self.class_fields[cls][m.group(1)]  # DI: constructor(private svc: ArticleService)
+                self.f.calls.append(call)
                 full = short(_t(node), 160)
+                if fn.type == "member_expression" and name == "setGlobalPrefix":
+                    gp = _string_value(args.named_children[0]) if args is not None and args.named_children else None
+                    if gp:
+                        self.f.routes.append(Route(_line(node), "nestjs", "USE", "/" + gp.strip("/"), [], "global-prefix", "middleware"))
                 if name in RESPOND_METHODS and recv in ("res", "response", "reply", "ctx", "h"):
                     is_inner = node.parent is not None and node.parent.type == "member_expression"
                     if not is_inner:
@@ -595,7 +686,8 @@ class _Walker:
         elif "hono" in imported_mods:
             fw = "hono"
         for r in self.f.routes:
-            r.framework = fw
+            if r.framework != "nestjs":
+                r.framework = fw
         if text.startswith("#!") and "node" in text.split("\n", 1)[0]:
             self.f.entry_reasons.append("node shebang (line 1)")
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import PurePosixPath
 
 from .base import Call, Control, FileFacts, Import, Route, Symbol, body_hash, classify_outcome, short
@@ -10,6 +11,14 @@ ROUTE_DECORATOR_METHODS = {"route": None, "get": "GET", "post": "POST", "put": "
                            "delete": "DELETE", "head": "HEAD", "options": "OPTIONS", "api_route": None,
                            "websocket": "WS"}
 DJANGO_URL_FUNCS = {"path", "re_path", "url"}
+
+
+def _django_path(raw: str) -> str:
+    """'^articles/(?P<slug>[-\\w]+)/favorite/?$' -> '/articles/<slug>/favorite' (readable, still unique)."""
+    p = raw.lstrip("^").rstrip("$")
+    p = re.sub(r"\(\?P<(\w+)>[^)]*\)", r"<\1>", p)
+    p = p.replace("/?", "").replace("\\.", ".")
+    return "/" + p.lstrip("/")
 
 
 def _unparse(node) -> str:
@@ -41,6 +50,7 @@ class _Visitor(ast.NodeVisitor):
         self.stack: list = []  # (qualname, kind)
         self.all_names: set | None = None
         self.prefixes: dict = {}  # router variable -> url prefix (Blueprint url_prefix / APIRouter prefix)
+        self.drf_routers: set = set()
 
     # ---- helpers
     @property
@@ -104,6 +114,10 @@ class _Visitor(ast.NodeVisitor):
                     self._django_urls(node.value)
                 elif isinstance(t, ast.Name) and isinstance(node.value, ast.Call):
                     fname = _unparse(node.value.func).split(".")[-1]
+                    if fname in ("DefaultRouter", "SimpleRouter", "ExtendedDefaultRouter"):
+                        self.drf_routers.add(t.id)
+                    if fname in ("FastAPI", "Flask", "Quart", "Sanic", "Starlette"):
+                        self.facts.entry_reasons.append(f"{fname}() application object `{t.id}` (line {node.lineno})")
                     if fname in ("Blueprint", "APIRouter"):
                         for kw in node.value.keywords:
                             if kw.arg in ("url_prefix", "prefix") and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
@@ -133,6 +147,19 @@ class _Visitor(ast.NodeVisitor):
     def visit_Call(self, node):
         expr, name, recv = _call_name(node.func)
         self.facts.calls.append(Call(node.lineno, self.current, expr, name, recv))
+        # FastAPI: app.include_router(items.router, prefix="/api/v1") -> mount resolved to the router's module
+        if not self.stack and name == "include_router" and recv and node.args:
+            pre = ""
+            for kw in node.keywords:
+                if kw.arg == "prefix":
+                    pre = kw.value.value if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str) \
+                        else "{expr:" + _unparse(kw.value) + "}"
+            self.facts.routes.append(Route(node.lineno, "fastapi", "USE", pre or "/", [_unparse(node.args[0])], recv, "mount"))
+        # DRF: router.register(r'articles', ArticleViewSet) -> expanded per action by the resolver
+        if not self.stack and name == "register" and recv in self.drf_routers and len(node.args) >= 2 and \
+                isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+            self.facts.routes.append(Route(node.lineno, "django", "ANY", _django_path(node.args[0].value),
+                                           [_unparse(node.args[1]) + ".as_viewset()"], recv, "route"))
         # env vars: os.getenv('X'), os.environ.get('X')
         if expr in ("os.getenv", "getenv", "os.environ.get", "environ.get") and node.args and \
                 isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
@@ -226,7 +253,7 @@ class _Visitor(ast.NodeVisitor):
                 if fname in DJANGO_URL_FUNCS and len(elt.args) >= 2 and isinstance(elt.args[0], ast.Constant):
                     target = _unparse(elt.args[1])
                     kind = "mount" if target.startswith("include(") else "route"
-                    self.facts.routes.append(Route(elt.lineno, "django", "ANY", "/" + str(elt.args[0].value).lstrip("^"),
+                    self.facts.routes.append(Route(elt.lineno, "django", "ANY", _django_path(str(elt.args[0].value)),
                                                    [target], "urlpatterns", kind))
 
 
