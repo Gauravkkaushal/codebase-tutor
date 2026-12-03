@@ -581,13 +581,18 @@ def main(argv=None) -> int:
             else:
                 rest.append(tok)
         args.args = rest
-    if args.cmd in REFRESH_CMDS and not args.no_refresh:
-        from .analyzer import ensure_fresh
-        res = ensure_fresh(args.repo)
-        if res and res["changes_since_last_scan"]["counts"] != {"added": 0, "modified": 0, "deleted": 0}:
-            c = res["changes_since_last_scan"]["counts"]
-            print(f"[ct] knowledge base refreshed: +{c['added']} ~{c['modified']} -{c['deleted']} files", file=sys.stderr)
-    args.fn(args)
+    from .store import SchemaError
+    try:
+        if args.cmd in REFRESH_CMDS and not args.no_refresh:
+            from .analyzer import ensure_fresh
+            res = ensure_fresh(args.repo)
+            if res and res["changes_since_last_scan"]["counts"] != {"added": 0, "modified": 0, "deleted": 0}:
+                c = res["changes_since_last_scan"]["counts"]
+                print(f"[ct] knowledge base refreshed: +{c['added']} ~{c['modified']} -{c['deleted']} files", file=sys.stderr)
+        args.fn(args)
+    except SchemaError as e:
+        _out({"error": str(e)})
+        return 2
     return 0
 
 

@@ -6,8 +6,6 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import SCHEMA_VERSION
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS files(
@@ -56,6 +54,42 @@ CREATE TABLE IF NOT EXISTS snapshots(
 PER_FILE_TABLES = ("symbols", "imports", "exports", "calls", "routes", "control", "env_vars")
 
 
+class SchemaError(RuntimeError):
+    """The index was written by a newer Codebase Tutor than the one reading it."""
+
+
+def _add_column(table: str, column: str, decl: str):
+    def migrate(db: sqlite3.Connection):
+        if column not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    return migrate
+
+
+# Ordered, append-only. Each step brings the database from version N-1 to N (stored in PRAGMA user_version).
+# Every step must be safe on a database that already has the change: indexes made before versioning
+# existed start at user_version 0 and replay all steps.
+MIGRATIONS = (
+    (1, "base schema", lambda db: db.executescript(SCHEMA)),
+    (2, "calls.rtype: receiver type for method resolution (v0.4)", _add_column("calls", "rtype", "TEXT")),
+)
+LATEST_SCHEMA = MIGRATIONS[-1][0]
+
+
+def migrate(db: sqlite3.Connection) -> int:
+    """Bring the index to the latest schema. Returns the version it started at."""
+    current = db.execute("PRAGMA user_version").fetchone()[0]
+    if current > LATEST_SCHEMA:
+        raise SchemaError(
+            f"This index uses schema v{current}, newer than this Codebase Tutor understands (v{LATEST_SCHEMA}). "
+            "Upgrade codebase-tutor, or delete the .codebase-tutor/knowledge folder to rebuild the index.")
+    for version, _description, step in MIGRATIONS:
+        if version > current:
+            step(db)
+            db.execute(f"PRAGMA user_version = {int(version)}")
+            db.commit()
+    return current
+
+
 class Store:
     def __init__(self, db_path: Path):
         self.path = Path(db_path)
@@ -64,11 +98,8 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
-        self.db.executescript(SCHEMA)
-        if "rtype" not in {r[1] for r in self.db.execute("PRAGMA table_info(calls)")}:  # v0.4 migration
-            self.db.execute("ALTER TABLE calls ADD COLUMN rtype TEXT")
-        if self.get_meta("schema_version") is None:
-            self.set_meta("schema_version", str(SCHEMA_VERSION))
+        migrate(self.db)
+        self.set_meta("schema_version", str(LATEST_SCHEMA))
         self.db.commit()
 
     # ---------------------------------------------------------------- meta
