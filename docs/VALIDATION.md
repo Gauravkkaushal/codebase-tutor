@@ -173,3 +173,5 @@ folder without git, Rust-only repo, files with syntax errors, Hindi file/folder 
 | 8 | empty / Rust repos | brief was blank, quiz returned nothing silently | "Coverage" section says what could not be read and why; quiz explains why it has no questions; `cargo` commands |
 | 9 | first use | `ct routes`/`ct trace` before a scan returned an error | every command builds the index on first use |
 | 10 | all | domain words polluted by framework terms (`dto`, `entity`, `apiview`, `constructor`) | framework vocabulary excluded |
+| 11 | proshop (pitch screenshots) | a *predict* quiz question used a guard whose "outcome" was a `catch` 12 lines below — teaches the wrong thing | predict questions only use exits right inside the guard (≤ 3 lines), never `catch`/`else`/bare returns |
+| 12 | proshop | sequence diagram: `throw` in a catch had no ✗, a bare `return` was drawn, chained calls drew the same hop twice | ✗/✓ from the outcome everywhere, bare returns skipped, repeated hops merged |

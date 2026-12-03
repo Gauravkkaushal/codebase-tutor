@@ -111,7 +111,12 @@ def generate(store, root: Path, n: int = 6, topic: str | None = None, seed: str 
         target = f"{r['method']} {r['p']}"
     if target:
         flow = trace(store, root, target, depth=3, save=False)
-        outs = [o for o in flow.get("outcomes", []) if o.get("nearest_guards")]
+        # only guards whose exit sits right inside them (`if (!user) return 401`): a catch block or an exit far below the
+        # guard is not what "when X is true" leads to, and would teach the wrong thing
+        outs = [o for o in flow.get("outcomes", []) if o.get("nearest_guards") and o.get("kind") in
+                ("return", "throw", "raise", "respond", "next-error") and o.get("outcome") != "neutral" and
+                0 < o["line"] - o["nearest_guards"][-1]["line"] <= 3 and
+                not o["nearest_guards"][-1]["text"].startswith("else")]
         exits = list(dict.fromkeys(o["text"] for o in flow.get("outcomes", [])))
         for o in outs[:2]:
             g = o["nearest_guards"][-1]

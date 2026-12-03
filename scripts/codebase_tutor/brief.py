@@ -53,7 +53,7 @@ def _readme_summary(root: Path, det: dict) -> dict | None:
             continue
         if in_code:
             continue
-        plain = re.sub(r"!\[[^\]]*\]\([^)]*\)|<[^>]+>|\[!\[.*?\]\(.*?\)\]\(.*?\)", "", s).strip()
+        plain = re.sub(r"!\[[^\]]*\]\([^)]*\)|<[^>]+>|\[!\[.*?\]\(.*?\)\]\(.*?\)", "", s).strip().lstrip("> ").strip()
         if not plain or plain.startswith(("#", "|", "---", "===", "[!", "> [!")) or re.fullmatch(r"[\W_]+", plain):
             if para:
                 break
@@ -78,7 +78,7 @@ def _install_cmd(det: dict, root: Path) -> list:
     elif "yarn" in pms:
         out.append({"step": "install", "command": "yarn install", "why": pms})
     elif "npm" in pms or (root / "package.json").exists():
-        out.append({"step": "install", "command": "npm install", "why": pms or "package.json"})
+        out.append({"step": "install", "command": "npm install", "why": "package.json"})
     if (root / "requirements.txt").exists():
         out.append({"step": "install", "command": "pip install -r requirements.txt", "why": "requirements.txt"})
     elif (root / "pyproject.toml").exists():

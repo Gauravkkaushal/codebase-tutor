@@ -175,8 +175,11 @@ def sequence(flow: dict, max_steps: int = 60) -> dict:
                 else:
                     body.append(f"    Note over {me}: ✗ {msg}")
                 body.append("  end")
+            elif outcome == "neutral" and k == "return" and msg.strip() in ("", "return"):
+                pass  # bare return: nothing travels back worth drawing
             elif to:
-                body.append(f"  {me}-->>{to}: {'✓ ' if outcome == 'success' else ''}{msg}")
+                mark = "✓ " if outcome == "success" else "✗ " if outcome == "failure" else ""
+                body.append(f"  {me}-->>{to}: {mark}{msg}")
                 replied_to_client |= to == client
             pending_guard = None
         elif k == "external-call" and (caller_for(st.get("depth", 0)) or True) and stack:
@@ -187,6 +190,11 @@ def sequence(flow: dict, max_steps: int = 60) -> dict:
         elif k == "unresolved-call" and st.get("depth", 0) <= 2 and (caller_for(st.get("depth", 0)) or True) and stack:
             me = stack[-1][1]
             body.append(f"  Note right of {me}: ? {_txt(st['text'].split(' — ')[0].replace('calls ', ''), 40)} (unresolved)")
+    dedup = []
+    for ln in body:  # a chained call (User.findById().select()) reports the same hop twice
+        if not dedup or ln != dedup[-1]:
+            dedup.append(ln)
+    body = dedup
     lines = ["sequenceDiagram", "  autonumber"]
     for kind, a, label in order:
         lines.append(f"  {kind} {a} as {_txt(label, 30)}")
