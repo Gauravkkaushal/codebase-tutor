@@ -21,6 +21,7 @@ PARSE_ROLES = {"source", "test"}
 def parser_fingerprint() -> str:
     """Changes when cached facts could be out of date: a new engine version, or tree-sitter (un)installed."""
     import hashlib
+
     from . import __version__
     from .parsers.js_parser import tree_sitter_missing
     h = hashlib.sha1()
@@ -35,8 +36,9 @@ def parser_fingerprint() -> str:
 def parser_warnings(store) -> list:
     from .parsers.js_parser import tree_sitter_missing
     missing = tree_sitter_missing()
-    n = store.one("SELECT COUNT(*) FROM files WHERE lang IN (%s) AND role IN ('source','test')"
-                  % ",".join("?" * len(missing)), tuple(missing))[0] if missing else 0
+    marks = ",".join("?" * len(missing))
+    n = store.one(f"SELECT COUNT(*) FROM files WHERE lang IN ({marks}) AND role IN ('source','test')",
+                  tuple(missing))[0] if missing else 0
     if n:
         req = Path(__file__).resolve().parents[2] / "requirements.txt"
         return [{"code": "tree-sitter-missing",

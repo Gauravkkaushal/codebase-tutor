@@ -668,7 +668,7 @@ class _Walker:
                 self.named_exports.append([s.name, s.qualname])
             if s.name in self.export_marks and s.parent is None:
                 s.exported = True
-        for exported, local in self.named_exports:
+        for _exported, local in self.named_exports:
             if local in by_qual:
                 by_qual[local].exported = True
         seen = set()

@@ -226,8 +226,8 @@ def test_system_map_layers_storages_and_evidence(js_repo, run_ct):
     run_ct(js_repo, "scan", "--quiet")
     import sys
     sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1] / "scripts"))
-    from codebase_tutor.store import Store
     from codebase_tutor.dataflow import system_map
+    from codebase_tutor.store import Store
     st = Store(js_repo / ".codebase-tutor" / "knowledge" / "index.db")
     sm = system_map(st)
     nodes = {n["id"]: n for n in sm["nodes"]}
@@ -246,8 +246,8 @@ def test_system_map_layers_storages_and_evidence(js_repo, run_ct):
 
 def test_mern_frontend_calls_routes_and_models_hit_database(mern_repo, run_ct):
     run_ct(mern_repo, "scan", "--quiet")
-    from codebase_tutor.store import Store
     from codebase_tutor.dataflow import system_map
+    from codebase_tutor.store import Store
     st = Store(mern_repo / ".codebase-tutor" / "knowledge" / "index.db")
     # router.get('/') under app.use('/api/notes') answers GET /api/notes (no trailing slash)
     paths = {(r["method"], r["full_path"]) for r in st.q("SELECT method, full_path FROM routes WHERE kind='route'")}
@@ -286,9 +286,9 @@ def test_http_call_method_scoped_and_same_line_storage_preserved(mern_repo, run_
         "}\n"
     )
     run_ct(mern_repo, "scan", "--quiet")
-    from codebase_tutor.store import Store
     from codebase_tutor.access import AccessIndex, _call_slice
     from codebase_tutor.dataflow import system_map
+    from codebase_tutor.store import Store
     st = Store(mern_repo / ".codebase-tutor" / "knowledge" / "index.db")
     calls = [c for c in AccessIndex(st, mern_repo).http_calls() if c["file"] == "client/src/pages/Extra.jsx"]
     by_line = {c["line"]: c["method"] for c in calls}

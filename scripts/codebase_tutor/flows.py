@@ -5,9 +5,9 @@ import json
 import re
 import time
 
+from .access import AccessIndex, _norm
 from .config import data_dir
 from .evidence import EvidenceError, read_lines, text_hash
-from .access import AccessIndex, _norm
 from .graph import find_symbols, sym_row
 from .resolve import COMMON_NAMES
 from .snapshots import git_info

@@ -31,7 +31,7 @@ ALIASES = {"claude-code": "claude", "deepseek": "claude", "gemini": "antigravity
 # so a separate OpenCode copy would just duplicate the skill name.
 ALL = ["claude", "codex", "antigravity"]
 IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache", "tests", ".codebase-tutor",
-                                "node_modules", "*.bundle")
+                                "node_modules", "*.bundle", ".github", "planning", "ruff.toml", ".ruff_cache")
 
 
 def install_one(agent: str, scope: str, project: Path, link: bool, force: bool) -> str:

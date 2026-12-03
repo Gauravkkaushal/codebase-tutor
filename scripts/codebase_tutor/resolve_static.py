@@ -98,7 +98,7 @@ def resolve_calls(db, langs: dict, syms_by_file_qual: dict, sym_info: dict, res:
     for r in db.execute("SELECT file, module, names, resolved, external FROM imports"):
         if langs.get(r["file"]) not in ("go", "java"):
             continue
-        for imported, local in json.loads(r["names"] or "[]"):
+        for _imported, local in json.loads(r["names"] or "[]"):
             if local != "*":
                 imports[r["file"]][local] = (r["resolved"], bool(r["external"]), r["module"])
 

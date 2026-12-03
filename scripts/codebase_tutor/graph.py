@@ -46,7 +46,7 @@ STOPWORDS = {
     "uses", "using", "show", "find", "explain", "tell", "about", "code", "file", "files", "function", "functions",
     "repo", "repository", "please", "kaise", "kaisa", "kya", "kahan", "kaha", "kab", "kyu", "kyun", "kyon", "hai",
     "hain", "ho", "hota", "hoti", "hote", "karta", "karti", "karte", "krta", "krti", "kaam", "ka", "ki", "ke", "ko",
-    "se", "me", "mein", "par", "pe", "aur", "ya", "yeh", "ye", "woh", "wo", "is", "us", "isme", "samjhao", "batao",
+    "se", "mein", "par", "pe", "aur", "ya", "yeh", "ye", "woh", "wo", "us", "isme", "samjhao", "batao",
 }
 _SPLIT = re.compile(r"[\s,;:?!\"'`()\[\]{}<>]+")
 _CANDIDATES_PER_TERM = 2000

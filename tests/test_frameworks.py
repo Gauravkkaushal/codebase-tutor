@@ -4,10 +4,12 @@ import subprocess
 
 import pytest
 
+
 def _ts():
     try:
-        import tree_sitter_typescript  # noqa: F401
         import os
+
+        import tree_sitter_typescript  # noqa: F401
         return not os.environ.get("CT_NO_TREE_SITTER")
     except ImportError:
         return False

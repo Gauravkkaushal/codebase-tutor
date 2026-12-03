@@ -1,0 +1,15 @@
+# Lint for correctness, not style churn: pyflakes, pycodestyle errors, bugbear, isort and pyupgrade.
+target-version = "py39"
+line-length = 140
+extend-exclude = ["tests/fixtures"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "B", "UP"]
+ignore = [
+  "E741",  # short names like l / O are used for line numbers in parsers
+  "E731",  # small lambdas as local helpers
+  "UP006", "UP007", "UP035", "UP045",  # keep typing syntax readable on Python 3.9
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["B011"]
