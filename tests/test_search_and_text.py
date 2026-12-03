@@ -168,7 +168,7 @@ def test_installer_points_pip_hint_at_installed_copy(tmp_path):
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path))
     # -S hides site-packages, so tree-sitter looks missing and the hint is printed
     r = subprocess.run([sys.executable, "-S", str(ROOT / "scripts" / "install_skill.py"), "--agent", "claude"],
-                       capture_output=True, text=True, env=env)
+                       capture_output=True, text=True, encoding="utf-8", env=env)
     assert r.returncode == 0, r.stderr
     dest = tmp_path / ".claude" / "skills" / "codebase-tutor" / "requirements.txt"
     assert str(dest) in r.stdout and dest.exists()

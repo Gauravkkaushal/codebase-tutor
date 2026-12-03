@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run(home, *args):
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
     return subprocess.run([sys.executable, str(ROOT / "scripts" / "install_skill.py"), *args],
-                          capture_output=True, text=True, env=env)
+                          capture_output=True, text=True, encoding="utf-8", env=env)
 
 
 def test_install_all_user_scope(tmp_path):

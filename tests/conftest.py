@@ -38,7 +38,7 @@ def py_repo(tmp_path):
 
 
 def ct(repo, *args, check=True):
-    out = subprocess.run(CT + ["-C", str(repo), *args], capture_output=True, text=True)
+    out = subprocess.run(CT + ["-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8")
     if check and out.returncode != 0:
         raise AssertionError(f"ct {args} failed: {out.stderr}\n{out.stdout}")
     try:

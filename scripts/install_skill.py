@@ -15,6 +15,11 @@ import shutil
 import sys
 from pathlib import Path
 
+# Windows consoles default to a legacy code page; messages here contain dashes and arrows.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure") and (_stream.encoding or "").lower().replace("-", "") != "utf8":
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 SKILL_DIR = Path(__file__).resolve().parents[1]
 NAME = "codebase-tutor"
 HOME = Path.home()

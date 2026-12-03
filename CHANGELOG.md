@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - README warns clearly that runtime tracing executes repository code
 
 ### Fixed
+- Commands no longer crash with `UnicodeEncodeError` on Windows consoles and pipes that use a legacy code page; output is always UTF-8
 - A closure in the Go route parser now binds its loop variable explicitly
 - Small lint fixes (unused loop variables, keyword `maxsplit`, SQL placeholders built with f-strings)
 
