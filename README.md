@@ -1,5 +1,11 @@
 # Codebase Tutor
 
+[![CI](https://github.com/Gauravkkaushal/codebase-tutor/actions/workflows/ci.yml/badge.svg)](https://github.com/Gauravkkaushal/codebase-tutor/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Gauravkkaushal/codebase-tutor/actions/workflows/codeql.yml/badge.svg)](https://github.com/Gauravkkaushal/codebase-tutor/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776ab?logo=python&logoColor=white)
+![Platforms](https://img.shields.io/badge/tested%20on-Linux%20%7C%20macOS%20%7C%20Windows-555)
+
 An evidence-driven AI agent skill for understanding unfamiliar — including very large — repositories, preparing safe
 contributions, and verifying what a change actually did. Works in Claude Code, OpenAI Codex,
 Google Antigravity, OpenCode and with DeepSeek models (Agent Skills format): type `/codebase-tutor <task>`.
@@ -16,7 +22,7 @@ Google Antigravity, OpenCode and with DeepSeek models (Agent Skills format): typ
 - **Code tours** for VS Code/Cursor (CodeTour) and inside the report (`ct tour`).
 - **Go and Java** (Gin, Echo, Chi, Fiber, net/http; Spring MVC, JAX-RS): typed call resolution through struct
   fields / Spring-injected fields, routes with group prefixes, test links.
-- Report lands on **Start here**; new **Practice & tours** tab. Research and roadmap: [`docs/ROADMAP_100X.md`](docs/ROADMAP_100X.md).
+- Report lands on **Start here**; new **Practice & tours** tab. Research and roadmap: [`docs/planning/ROADMAP_100X.md`](docs/planning/ROADMAP_100X.md).
 
 - A deterministic engine (`scripts/ct.py`, Python, no LLM) indexes the repo with Tree-sitter / Python `ast` into a local
   SQLite knowledge base, incrementally.
@@ -95,14 +101,33 @@ python scripts/ct.py -C /path/to/repo report --lang hinglish     # -> .codebase-
 | `scripts/ct.py`, `scripts/codebase_tutor/` | The engine (inventory, detection, parsers, resolution, store, evidence, flows, context, snapshots, changes, testing, runtime tracers, explanations, report) |
 | `assets/report/` | HTML/CSS/JS report app + vendored Cytoscape.js (MIT) |
 | `adapters/` | Install/permission notes per agent |
-| `docs/` | Product spec, technical architecture, competitor analysis, roadmap, validation results |
-| `tests/` | 94 automated tests with fixture repos (JS, Python, MERN, NestJS, Django/DRF, FastAPI, Next.js, Go/Gin, Java/Spring; incl. a real-browser report test) + `acceptance_test.py` (Definition of Done, run against an Express clone) |
+| `docs/` | Technical architecture, validation results, using it with any AI; `docs/planning/` holds the product spec, competitor analysis and roadmap |
+| `tests/` | 97 automated tests with fixture repos (JS, Python, MERN, NestJS, Django/DRF, FastAPI, Next.js, Go/Gin, Java/Spring; incl. a real-browser report test) + `acceptance_test.py` (Definition of Done, run against an Express clone) |
 
 ## Safety model
 
 No repository code runs without `--yes`, and the skill requires the agent to show the command and get your approval
 first. `.env` values are never read; obvious secrets are redacted in excerpts and reports. Generated data stays in
 `<repo>/.codebase-tutor/` (it ships its own `.gitignore`; explanations and config can be committed).
+
+> **Runtime tracing runs the repository's own code.** `ct tests run --yes`, `ct runtime`, the simulation lab and the Node/Python tracers
+> (`scripts/codebase_tutor/runtime/`) execute the project's tests or entry points with your user's permissions,
+> network and files. Use them only on code you trust; for an unfamiliar or untrusted repository, stick to the static
+> commands (scan, overview, trace, report) or run the tracer inside a container or VM. See [SECURITY.md](SECURITY.md).
+
+## Development
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+ruff check .
+pytest -q
+```
+
+CI runs the suite on Linux, macOS and Windows with Python 3.9 and 3.13, against the oldest and newest supported
+Tree-sitter versions and with no Tree-sitter at all (stdlib fallback), drives the HTML report in a real browser, and
+checks the npm package contents. The knowledge base schema is versioned with `PRAGMA user_version`; older indexes are
+migrated in place (`scripts/codebase_tutor/store.py`). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Honest limitations (v0.4)
 
@@ -119,4 +144,4 @@ first. `.env` values are never read; obvious secrets are redacted in excerpts an
 - Node runtime tracing sees only calls through repo module exports (CommonJS); marked experimental.
 - Not yet run inside Codex/Antigravity, on React/Next.js repos, or with real learners — see `docs/VALIDATION.md`.
 
-MIT licensed.
+MIT licensed. Changes are listed in [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: pip install ruff==0.17.6
+      - run: ruff check --output-format=github .
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.9', '3.13']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  compatibility:
+    name: Tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: oldest tree-sitter
+            install: pip install -r requirements-min.txt pytest pyyaml
+          - name: no tree-sitter (stdlib fallback)
+            install: pip install pytest pyyaml
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: ${{ matrix.install }}
+      - run: pytest -q
+
+  report-browser:
+    name: HTML report in a real browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install -r requirements-dev.txt playwright
+          python -m playwright install --with-deps chromium
+      - run: pytest -q tests/test_report_browser.py
+
+  npm-package:
+    name: npm launcher and package contents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Launcher runs the engine
+        run: |
+          cp -r tests/fixtures/js_app "$RUNNER_TEMP/js_app"
+          node bin/codebase-tutor.js --version
+          node bin/codebase-tutor.js -C "$RUNNER_TEMP/js_app" scan
+          node bin/codebase-tutor.js -C "$RUNNER_TEMP/js_app" overview > /dev/null
+      - name: Package contents
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e "
+            const files = require('./pack.json')[0].files.map(f => f.path);
+            const bad = files.filter(f => /__pycache__|\.pyc$|\.codebase-tutor|docs\/planning|^tests\//.test(f));
+            if (bad.length) { console.error('Unexpected files in package:', bad); process.exit(1); }
+            console.log(files.length + ' files packed');
+          "

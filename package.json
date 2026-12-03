@@ -2,13 +2,50 @@
   "name": "codebase-tutor",
   "version": "0.4.1",
   "description": "Evidence-backed AI agent skill for understanding unfamiliar codebases: architecture, execution flows with exact file:line evidence, contribution prep, change impact, interactive HTML reports (English, Hindi, Hinglish).",
-  "bin": { "codebase-tutor": "bin/codebase-tutor.js" },
-  "files": ["SKILL.md", "README.md", "LICENSE", "TASKS.md", "requirements.txt", "bin/", "scripts/", "references/", "assets/", "adapters/", "docs/", "!**/__pycache__/**", "!**/*.pyc"],
-  "keywords": ["agent-skill", "claude-code", "codex", "antigravity", "codebase", "code-understanding", "onboarding", "tree-sitter", "developer-education"],
+  "bin": {
+    "codebase-tutor": "bin/codebase-tutor.js"
+  },
+  "files": [
+    "SKILL.md",
+    "README.md",
+    "LICENSE",
+    "requirements.txt",
+    "bin/",
+    "scripts/",
+    "references/",
+    "assets/",
+    "adapters/",
+    "docs/",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
+    "!docs/planning/**"
+  ],
+  "keywords": [
+    "agent-skill",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "codebase",
+    "code-understanding",
+    "onboarding",
+    "tree-sitter",
+    "developer-education"
+  ],
   "license": "MIT",
   "author": "Gaurav Kaushal",
-  "repository": { "type": "git", "url": "git+https://github.com/Gauravkkaushal/codebase-tutor.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gauravkkaushal/codebase-tutor.git"
+  },
   "homepage": "https://github.com/Gauravkkaushal/codebase-tutor#readme",
-  "bugs": { "url": "https://github.com/Gauravkkaushal/codebase-tutor/issues" },
-  "engines": { "node": ">=16" }
+  "bugs": {
+    "url": "https://github.com/Gauravkkaushal/codebase-tutor/issues"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "scripts": {
+    "test": "python -m pytest -q",
+    "lint": "ruff check ."
+  }
 }

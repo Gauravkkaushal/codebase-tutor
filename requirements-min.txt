@@ -1,0 +1,6 @@
+# Oldest supported versions; CI runs the suite against these to keep the lower bounds honest.
+tree-sitter==0.23.2
+tree-sitter-javascript==0.23.1
+tree-sitter-typescript==0.23.2
+tree-sitter-go==0.23.4
+tree-sitter-java==0.23.5

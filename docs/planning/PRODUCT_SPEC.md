@@ -55,7 +55,7 @@ Three non-negotiables:
 | Go / Java (v0.4) | Tree-sitter extractors, typed receiver resolution, Gin/Echo/Chi/Fiber/net/http + Spring/JAX-RS routes | **Shipped** (needs `tree-sitter-go`/`-java`) |
 | Precise refs via SCIP/LSP | Import external precise indexes | **Planned** |
 | Rust/C#/Kotlin symbol extraction | Tree-sitter grammars exist; extractors not written | **Planned** |
-| MCP server, domain view | See `docs/ROADMAP_100X.md` | **Planned** |
+| MCP server, domain view | See `docs/planning/ROADMAP_100X.md` | **Planned** |
 | Learner study | Before/after comprehension measurement | **Planned** (protocol written) |
 
 ## 5. Key user flows
