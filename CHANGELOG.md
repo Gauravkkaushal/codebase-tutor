@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - README warns clearly that runtime tracing executes repository code
 
 ### Fixed
+- History, dirty-file and change detection work when the project is a subfolder of a git repository or has non-ASCII file names; a second edit to a dirty file there no longer leaves the index stale
+- `ct tests plan` suggests `go test ./<package>` for Go code, and ignores later commands in a chained `scripts.test`
 - Commands no longer crash with `UnicodeEncodeError` on Windows consoles and pipes that use a legacy code page; output is always UTF-8
 - A closure in the Go route parser now binds its loop variable explicitly
 - Small lint fixes (unused loop variables, keyword `maxsplit`, SQL placeholders built with f-strings)
