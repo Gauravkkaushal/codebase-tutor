@@ -143,3 +143,21 @@ def test_library_reading_order_starts_at_public_api(tmp_path, run_ct):
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     b = run_ct(repo, "brief")
     assert b["read_first"][0]["file"] == "pkg/__init__.py"
+
+
+def test_history_and_dirty_files_when_the_project_is_a_repo_subfolder(tmp_path, run_ct):
+    from codebase_tutor.snapshots import fresh_signature, git_info
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "naïve.py").write_text("def a():\n    return 1\n", encoding="utf-8")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
+    run_ct(app, "scan", "--quiet")
+    assert [h["file"] for h in run_ct(app, "hotspots")["hotspots"]] == ["naïve.py"]
+    (app / "naïve.py").write_text("def a():\n    return 2\n", encoding="utf-8")
+    assert git_info(app)["dirty_files"] == ["naïve.py"]
+    before = fresh_signature(app)
+    (app / "naïve.py").write_text("def a():\n    return 345\n", encoding="utf-8")
+    assert fresh_signature(app) != before  # a second edit must not look like an unchanged tree
+    assert [f["path"] for f in run_ct(app, "changes", "--since", "git:HEAD")["files"]] == ["naïve.py"]

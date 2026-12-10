@@ -72,3 +72,16 @@ def test_java_spring_routes_di_calls_and_tests(tmp_path, run_ct):
     assert "mvn spring-boot:run" in [c["command"] for c in b["run"]["commands"]]
     seq = run_ct(repo, "diagram", "flow", "POST /api/users")["mermaid"]
     assert "UserController->>UserService: UserService.register()" in seq
+
+
+@pytest.mark.skipif(not HAVE_GO, reason="tree-sitter-go not installed")
+def test_go_test_plan_runs_the_package(tmp_path, run_ct):
+    repo = make_repo(tmp_path, "go_app")
+    run_ct(repo, "scan", "--quiet")
+    cmds = run_ct(repo, "tests", "plan", "internal/service/user.go")["commands"]
+    assert [c["command"] for c in cmds] == [["go", "test", "./internal/service"]]
+
+
+def test_runner_command_stops_at_the_next_shell_command(tmp_path):
+    from codebase_tutor.testing import _base_command
+    assert _base_command(tmp_path, "mocha", "mocha --exit && npm run lint") == ["npx", "--no-install", "mocha", "--exit"]
