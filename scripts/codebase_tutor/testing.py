@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -71,6 +72,8 @@ def _base_command(root: Path, runner: str, script: str | None) -> list:
             toks = toks[i:]
             out, prev = [], ""
             for t in toks:
+                if t in ("&&", "||", "|", ";"):  # the rest of the script is another command
+                    break
                 p = root / t.rstrip("/")
                 positional = not t.startswith("-") and prev not in VALUE_OPTIONS
                 if positional and t != runner and (p.exists() or any(ch in t for ch in "*?")):
@@ -100,10 +103,12 @@ def plan(store, root: Path, target: str) -> dict:
     files = [t["test_file"] for t in tests[:8]]
     commands = []
     for r in det["runners"]:
-        langs = ("python",) if r["ecosystem"] == "python" else ("javascript", "typescript", "tsx")
+        langs = {"python": ("python",), "node": ("javascript", "typescript", "tsx"), "go": ("go",)}.get(r["ecosystem"], ())
         sel = [f for f in files if (row := store.one("SELECT lang FROM files WHERE path=?", (f,))) and row[0] in langs]
         if not sel:
             continue
+        if r["ecosystem"] == "go":  # go test takes packages, not files
+            sel = sorted({"./" + posixpath.dirname(f) for f in sel})
         base = _base_command(root, r["runner"], r.get("script"))
         if base:
             commands.append({"runner": r["runner"], "command": base + sel, "display": shlex.join(base + sel),

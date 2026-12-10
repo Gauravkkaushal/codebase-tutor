@@ -46,7 +46,7 @@ def pick_baseline(root, store, since: str, current: dict):
 
 def _changed_files(root, baseline, current):
     if baseline.get("ref"):
-        out = git(root, "diff", "--name-status", "-M", baseline["git"]["commit"]) or ""
+        out = git(root, "diff", "--relative", "--name-status", "-M", baseline["git"]["commit"]) or ""
         added, modified, deleted, renamed = [], [], [], []
         for ln in out.splitlines():
             parts = ln.split("\t")

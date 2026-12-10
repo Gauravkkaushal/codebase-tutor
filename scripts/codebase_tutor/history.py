@@ -49,7 +49,7 @@ def hotspots(root: Path, store, max_commits: int = 1000, limit: int = 20, includ
     gi = git_info(root)
     if not gi.get("is_repo"):
         return {"available": False, "reason": "not a git repository", "label": LABEL}
-    raw = git(root, "log", f"-n{int(max_commits)}", "--no-merges", "--numstat", "--format=@@%H\x1f%an\x1f%at", timeout=120) or ""
+    raw = git(root, "log", f"-n{int(max_commits)}", "--no-merges", "--relative", "--numstat", "--format=@@%H\x1f%an\x1f%at", timeout=120) or ""
     roles = {r["path"]: (r["role"], r["lines"] or 0) for r in store.q("SELECT path, role, lines FROM files")}
     stats = defaultdict(lambda: {"commits": 0, "churn": 0, "authors": defaultdict(int), "last": 0, "first": 0})
     commits = 0
@@ -154,7 +154,7 @@ def why(root: Path, path: str, start: int | None = None, end: int | None = None,
 
 def recent_activity(root: Path, days: int = 90, limit: int = 8) -> list:
     """Top-level areas with the most commits in the last `days` days — where the team is working now."""
-    raw = git(Path(root), "log", f"--since={int(days)}.days", "--no-merges", "--name-only", "--format=@@", timeout=120) or ""
+    raw = git(Path(root), "log", f"--since={int(days)}.days", "--no-merges", "--relative", "--name-only", "--format=@@", timeout=120) or ""
     area = defaultdict(int)
     for ln in raw.splitlines():
         if ln and not ln.startswith("@@"):

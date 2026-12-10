@@ -15,12 +15,21 @@ BLOB_ROLES = {"source", "test", "config", "doc", "asset", "data"}
 
 def git(root: Path, *args, timeout=60) -> str | None:
     try:
-        out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=timeout)
+        out = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(root), *args], capture_output=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if out.returncode != 0:
         return None
     return out.stdout.decode("utf-8", "replace")
+
+
+def _dirty(root: Path):
+    """(status code, path relative to `root`) per uncommitted file; git itself reports paths from the repository top."""
+    prefix = (git(root, "rev-parse", "--show-prefix") or "").rstrip("\n")
+    for ln in (git(root, "status", "--porcelain", "-uall", "--", ".") or "").splitlines():
+        p = ln[3:].split(" -> ")[-1].strip('"').removeprefix(prefix)
+        if p and not p.startswith(DATA_DIR + "/"):
+            yield ln[:2], p
 
 
 def git_info(root: Path) -> dict:
@@ -29,16 +38,7 @@ def git_info(root: Path) -> dict:
         return {"is_repo": False}
     commit = (git(root, "rev-parse", "HEAD") or "").strip() or None
     branch = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip() or None
-    status = git(root, "status", "--porcelain", "-uall") or ""
-    dirty = []
-    for ln in status.splitlines():
-        if len(ln) > 3:
-            p = ln[3:]
-            if " -> " in p:
-                p = p.split(" -> ", 1)[1]
-            p = p.strip('"')
-            if not p.startswith(DATA_DIR + "/") and p != DATA_DIR + "/":
-                dirty.append(p)
+    dirty = [p for _, p in _dirty(root)]
     shallow = (git(root, "rev-parse", "--is-shallow-repository") or "").strip() == "true"
     remote = (git(root, "config", "--get", "remote.origin.url") or "").strip() or None
     return {"is_repo": True, "commit": commit, "branch": branch, "dirty_files": dirty[:500], "dirty": bool(dirty),
@@ -127,7 +127,7 @@ def old_content(root: Path, manifest: dict, path: str) -> tuple[str | None, str]
         return data.decode("utf-8", "replace"), "blob"
     g = manifest.get("git") or {}
     if g.get("commit") and path not in set(g.get("dirty_files") or []):
-        txt = git(root, "show", f"{g['commit']}:{path}")
+        txt = git(root, "show", f"{g['commit']}:./{path}")
         if txt is not None:
             return txt, "git"
     return None, "unavailable"
@@ -152,7 +152,7 @@ def ref_content(root: Path, manifest: dict, path: str) -> tuple[str | None, str]
     if manifest.get("ref"):
         if path not in manifest["files"]:
             return None, "absent"
-        txt = git(root, "show", f"{manifest['git']['commit']}:{path}")
+        txt = git(root, "show", f"{manifest['git']['commit']}:./{path}")
         return (txt, "git") if txt is not None else (None, "unavailable")
     return old_content(root, manifest, path)
 
@@ -162,16 +162,12 @@ def fresh_signature(root: Path) -> str | None:
     head = git(root, "rev-parse", "HEAD")
     if head is None:
         return None
-    status = git(root, "status", "--porcelain", "-uall") or ""
     parts = [head.strip()]
-    for ln in sorted(status.splitlines()):
-        p = ln[3:].split(" -> ")[-1].strip('"')
-        if p.startswith(DATA_DIR + "/"):
-            continue
+    for code, p in sorted(_dirty(root)):
         try:
             st = (Path(root) / p).stat()
-            parts.append(f"{ln[:2]}{p}:{st.st_size}:{st.st_mtime_ns}")
+            parts.append(f"{code}{p}:{st.st_size}:{st.st_mtime_ns}")
         except OSError:
-            parts.append(f"{ln[:2]}{p}:gone")
+            parts.append(f"{code}{p}:gone")
     import hashlib
     return hashlib.sha1("\n".join(parts).encode()).hexdigest()
